@@ -122,8 +122,32 @@ export default async function (callbackQuery) {
 
     if (chatId) {
       await api.sendChatAction({ chat_id: chatId, action: 'typing' });
+      const startTime = Date.now();
       try {
         const res = await executeCode(langKey, langInfo.sample);
+        const durationMs = Date.now() - startTime;
+        await getOrCreateUser(callbackQuery.from);
+        await db
+          .insert(executions)
+          .values({
+            userTgId: tgId,
+            language: langKey,
+            code: langInfo.sample,
+            output: res.output || null,
+            error: res.error || null,
+            exitCode: res.exitCode,
+            durationMs,
+          })
+          .run();
+        await db
+          .update(users)
+          .set({
+            totalRuns: sql`total_runs + 1`,
+            updatedAt: sql`(unixepoch())`,
+          })
+          .where(eq(users.tgId, tgId))
+          .run();
+
         const codeSection = `\n\n*Code:*\n\`\`\`${langKey}\n${escapeCodeBlock(langInfo.sample, 500)}\n\`\`\``;
         const body = formatExecutionReply(langKey, res, 'Sample');
         const reply = body.length + codeSection.length <= MAX_TELEGRAM_MESSAGE ? body + codeSection : body;
@@ -150,7 +174,9 @@ export default async function (callbackQuery) {
         message_id: messageId,
         text: `⚙️ *Select your default language:*\nCurrently active: ${currentLang.icon} *${currentLang.name}*`,
         parse_mode: 'Markdown',
-        reply_markup: buildLanguageKeyboard(),
+        reply_markup: buildLanguageKeyboard([
+          [{ text: '🔙 Back to Dashboard', callback_data: 'action:back_start' }],
+        ]),
       });
     }
     return;

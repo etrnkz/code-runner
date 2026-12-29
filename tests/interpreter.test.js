@@ -151,7 +151,7 @@ test('escapeCodeBlock neutralizes trailing backtick and rejects array JSON', asy
   assert.equal(escapeCodeBlock('hello`'), "hello'");
   globalThis.__mf = undefined;
   globalThis.__mockFetch = async () => ({ ok: true, json: async () => [] });
-  await assert.rejects(() => executeCode('python', 'print(1)'), /invalid response/);
+  await assert.rejects(() => executeCode('python', 'print(1)'), /All engines failed.*judge0:.*wandbox:/);
   await assert.rejects(
     () => executeCode('typescript', 'const x: number = 1;', '', 'jdoodle'),
     /does not support TypeScript/

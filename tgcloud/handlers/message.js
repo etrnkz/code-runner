@@ -130,7 +130,10 @@ export default async function (message) {
 
   const { language: targetLang, code: codeToRun } = parseExecutionInput(rawText, user.defaultLanguage);
   if (!codeToRun) {
-    await api.sendMessage({ chat_id: chatId, text: 'Send a code snippet to execute!' });
+    const hint = cmdName
+      ? `Send code after \`/${escapeInlineCode(cmdName)}\`, e.g. \`/${escapeInlineCode(cmdName)} <code>\`.`
+      : 'Send a code snippet to execute!';
+    await api.sendMessage({ chat_id: chatId, text: hint, parse_mode: 'Markdown' });
     return;
   }
 

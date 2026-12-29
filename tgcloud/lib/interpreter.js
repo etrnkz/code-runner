@@ -387,7 +387,7 @@ export async function executeCode(languageKey, sourceCode, stdin = '', preferred
       : hasJdoodle && langKey !== 'typescript'
         ? ['judge0', 'wandbox', 'jdoodle']
         : ['judge0', 'wandbox'];
-  let lastError = null;
+  const errors = [];
   for (const eng of engines) {
     try {
       if (eng === 'judge0') return await runJudge0(langMeta, sourceCode, stdin);
@@ -402,10 +402,15 @@ export async function executeCode(languageKey, sourceCode, stdin = '', preferred
         );
       }
     } catch (err) {
-      lastError = err;
-      console.warn(`Engine ${eng} failed, trying next:`, err?.message || err);
+      const msg = err?.message || String(err);
+      errors.push(`${eng}: ${msg}`);
+      console.warn(`Engine ${eng} failed, trying next:`, msg);
     }
   }
 
-  throw lastError || new Error('All code execution engines are currently unavailable.');
+  throw new Error(
+    errors.length > 0
+      ? `All engines failed (${errors.join('; ')})`
+      : 'All code execution engines are currently unavailable.'
+  );
 }
