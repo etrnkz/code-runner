@@ -1,66 +1,66 @@
 import { fetch } from 'sdk/fetch';
 
-export const PROVIDERS = ['auto', 'judge0', 'wandbox', 'jdoodle'];
+export const PROVIDERS = ['auto', 'codapi', 'wandbox', 'judge0', 'jdoodle'];
 export const MAX_OUTPUT_LENGTH = 3500;
 export const MAX_TELEGRAM_MESSAGE = 4000;
 export const ENGINE_TIMEOUT_MS = 15_000;
 export const LANGS_PER_PAGE = 9;
 
-// Compact spec: [name, icon, judge0Id, wandbox, jdoodle, jdoodleVer, sample, aliases]
+// Compact spec: [name, icon, judge0Id, wandbox, jdoodle, jdoodleVer, sample, aliases, codapi]
 const RAW_LANGS = {
-  python: ['Python', '🐍', 71, 'cpython-3.12.7', 'python3', '4', 'print("Hello from Python!")', ['py', 'python3']],
-  javascript: ['JavaScript', '🟡', 63, 'nodejs-20.17.0', 'nodejs', '4', 'console.log("Hello from JS!");', ['js', 'node', 'mjs']],
-  typescript: ['TypeScript', '🔷', 74, 'typescript-5.6.2', null, null, 'const s: string = "Hello TS!";\nconsole.log(s);', ['ts']],
-  cpp: ['C++', '⚡', 54, 'gcc-head', 'cpp17', '1', '#include <iostream>\nint main(){std::cout<<"Hello C++!\\n";}', ['c++', 'cxx', 'cc']],
-  c: ['C', '⚙️', 50, 'gcc-head-c', 'c', '5', '#include <stdio.h>\nint main(){printf("Hello C!\\n");}', ['clang']],
-  csharp: ['C#', '💜', 51, 'mono-6.12.0.199', 'csharp', '4', 'using System;\nclass P{static void Main()=>Console.WriteLine("Hello C#!");}', ['cs', 'c#', 'dotnet']],
-  java: ['Java', '☕', 62, 'openjdk-jdk-22+36', 'java', '4', 'public class Main{public static void main(String[]a){System.out.println("Hello Java!");}}', []],
-  rust: ['Rust', '🦀', 73, 'rust-1.82.0', 'rust', '4', 'fn main(){println!("Hello Rust!");}', ['rs']],
-  go: ['Go', '🔵', 60, 'go-1.23.2', 'go', '4', 'package main\nimport "fmt"\nfunc main(){fmt.Println("Hello Go!")}', ['golang']],
-  kotlin: ['Kotlin', '🟣', 78, null, 'kotlin', '3', 'fun main(){println("Hello Kotlin!")}', ['kt', 'kts']],
-  swift: ['Swift', '🧡', 83, 'swift-6.0.1', 'swift', '4', 'print("Hello Swift!")', []],
-  php: ['PHP', '🐘', 68, 'php-8.3.12', 'php', '4', '<?php echo "Hello PHP!\\n";', []],
-  ruby: ['Ruby', '💎', 72, 'ruby-3.3.5', 'ruby', '4', 'puts "Hello Ruby!"', ['rb']],
-  bash: ['Bash', '🐚', 46, 'bash', 'bash', '4', 'echo "Hello Bash!"', ['sh', 'shell', 'zsh']],
-  sql: ['SQL', '🗄️', 82, null, 'sql', '4', "SELECT 'Hello SQL!' AS msg;", ['sqlite', 'sqlite3']],
-  r: ['R', '📊', 80, null, 'r', '4', 'cat("Hello R!\\n")', ['rlang']],
-  lua: ['Lua', '🌙', 64, 'lua-5.4.7', 'lua', '3', 'print("Hello Lua!")', []],
-  perl: ['Perl', '🐪', 85, 'perl-5.40.0', 'perl', '4', 'print "Hello Perl!\\n";', ['pl']],
-  scala: ['Scala', '🔴', 81, 'scala-3.3.4', 'scala', '4', 'object Main extends App{println("Hello Scala!")}', []],
-  haskell: ['Haskell', 'λ', 61, 'ghc-9.10.1', 'haskell', '4', 'main = putStrLn "Hello Haskell!"', ['hs']],
-  elixir: ['Elixir', '💧', 57, 'elixir-1.17.3', 'elixir', '4', 'IO.puts("Hello Elixir!")', ['ex', 'exs']],
-  erlang: ['Erlang', '📡', 58, 'erlang-27.1', 'erlang', '3', '-module(prog).\n-export([start/0]).\nstart() -> io:fwrite("Hello Erlang!~n").', ['erl']],
-  clojure: ['Clojure', '🌿', 86, null, 'clojure', '3', '(println "Hello Clojure!")', ['clj']],
-  fsharp: ['F#', '🔷', 87, null, 'fsharp', '1', 'printfn "Hello F#!"', ['fs', 'f#']],
-  ocaml: ['OCaml', '🐫', 65, 'ocaml-5.2.0', 'ocaml', '2', 'print_endline "Hello OCaml!"', ['ml']],
-  groovy: ['Groovy', '☕', 88, 'groovy-4.0.23', 'groovy', '4', 'println "Hello Groovy!"', []],
-  dart: ['Dart', '🎯', null, null, 'dart', '4', 'void main(){print("Hello Dart!");}', []],
-  julia: ['Julia', '🟣', null, 'julia-1.11.0', null, null, 'println("Hello Julia!")', ['jl']],
-  zig: ['Zig', '⚡', null, 'zig-0.13.0', null, null, 'const std = @import("std");\npub fn main() void { std.debug.print("Hello Zig!\\n", .{}); }', []],
-  nim: ['Nim', '👑', null, 'nim-2.2.0', 'nim', '3', 'echo "Hello Nim!"', []],
-  d: ['D', '🔶', 56, 'dmd-2.109.1', 'd', '2', 'import std.stdio;\nvoid main(){writeln("Hello D!");}', ['dlang']],
-  pascal: ['Pascal', '📐', 67, 'fpc-3.2.2', 'pascal', '3', "program p;\nbegin writeln('Hello Pascal!'); end.", ['pas', 'fpc']],
-  fortran: ['Fortran', '🧮', 59, null, 'fortran', '3', 'program hello\nprint *, "Hello Fortran!"\nend program', ['f90', 'f95']],
-  cobol: ['COBOL', '🏛️', 77, null, 'cobol', '3', '       IDENTIFICATION DIVISION.\n       PROGRAM-ID. HI.\n       PROCEDURE DIVISION.\n           DISPLAY "Hello COBOL!".\n           STOP RUN.', ['cob', 'cbl']],
-  lisp: ['Common Lisp', '🧠', 55, 'sbcl-2.4.9', 'clisp', '3', '(format t "Hello Lisp!~%")', ['cl', 'clisp', 'sbcl']],
-  scheme: ['Scheme', '🌀', null, null, 'scheme', '3', '(display "Hello Scheme!")(newline)', ['scm']],
-  prolog: ['Prolog', '🦉', 69, null, 'prolog', '2', ":- initialization(main).\nmain :- write('Hello Prolog!'), nl, halt.", ['pro']],
-  octave: ['Octave', '📈', 66, null, 'octave', '4', 'disp("Hello Octave!");', ['matlab', 'm']],
-  objc: ['Objective-C', '🍎', 79, null, 'objc', '4', '#import <Foundation/Foundation.h>\nint main(){NSLog(@"Hello Obj-C!");}', ['objectivec']],
-  vbnet: ['VB.NET', '🟦', 84, null, 'vbn', '4', 'Module M\nSub Main()\nSystem.Console.WriteLine("Hello VB.NET!")\nEnd Sub\nEnd Module', ['vb', 'vb.net']],
-  asm: ['Assembly', '🔩', 45, null, 'nasm', '4', 'section .data\nm db "Hi",10\nsection .text\nglobal _start\n_start:\nmov eax,4\nmov ebx,1\nmov ecx,m\nmov edx,3\nint 0x80\nmov eax,1\nxor ebx,ebx\nint 0x80', ['nasm', 'assembly', 's']],
-  basic: ['BASIC', '📼', 47, null, null, null, 'PRINT "Hello BASIC!"', ['fbc', 'freebasic']],
-  crystal: ['Crystal', '💠', null, 'crystal-1.14.0', null, null, 'puts "Hello Crystal!"', ['cr']],
-  coffeescript: ['CoffeeScript', '☕', null, null, 'coffeescript', '4', 'console.log "Hello CoffeeScript!"', ['coffee']],
-  racket: ['Racket', '🎓', null, null, 'racket', '3', '#lang racket\n(displayln "Hello Racket!")', ['rkt']],
-  brainfuck: ['Brainfuck', '🤯', null, null, 'brainfuck', '0', '++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.', ['bf']],
+  python: ['Python', '🐍', 71, 'cpython-3.14.10', 'python3', '4', 'print("Hello from Python!")', ['py', 'python3'], 'python'],
+  javascript: ['JavaScript', '🟡', 63, 'nodejs-20.17.0', 'nodejs', '4', 'console.log("Hello from JS!");', ['js', 'node', 'mjs'], 'javascript'],
+  typescript: ['TypeScript', '🔷', 74, 'typescript-5.6.2', null, null, 'const s: string = "Hello TS!";\nconsole.log(s);', ['ts'], null],
+  cpp: ['C++', '⚡', 54, 'gcc-head', 'cpp17', '1', '#include <iostream>\nint main(){std::cout<<"Hello C++!\\n";}', ['c++', 'cxx', 'cc'], 'cpp'],
+  c: ['C', '⚙️', 50, 'gcc-head-c', 'c', '5', '#include <stdio.h>\nint main(){printf("Hello C!\\n");}', ['clang'], 'c'],
+  csharp: ['C#', '💜', 51, 'mono-6.12.0.199', 'csharp', '4', 'using System;\nclass P{static void Main()=>Console.WriteLine("Hello C#!");}', ['cs', 'c#', 'dotnet'], 'csharp'],
+  java: ['Java', '☕', 62, 'openjdk-jdk-22+36', 'java', '4', 'public class Main{public static void main(String[]a){System.out.println("Hello Java!");}}', [], 'java'],
+  rust: ['Rust', '🦀', 73, 'rust-1.99.1', 'rust', '4', 'fn main(){println!("Hello Rust!");}', ['rs'], 'rust'],
+  go: ['Go', '🔵', 60, 'go-1.26.11', 'go', '4', 'package main\nimport "fmt"\nfunc main(){fmt.Println("Hello Go!")}', ['golang'], 'go'],
+  kotlin: ['Kotlin', '🟣', 78, null, 'kotlin', '3', 'fun main(){println("Hello Kotlin!")}', ['kt', 'kts'], 'kotlin'],
+  swift: ['Swift', '🧡', 83, 'swift-6.0.1', 'swift', '4', 'print("Hello Swift!")', [], 'swift'],
+  php: ['PHP', '🐘', 68, 'php-8.3.12', 'php', '4', '<?php echo "Hello PHP!\\n";', [], 'php'],
+  ruby: ['Ruby', '💎', 72, 'ruby-3.4.9', 'ruby', '4', 'puts "Hello Ruby!"', ['rb'], 'ruby'],
+  bash: ['Bash', '🐚', 46, 'bash', 'bash', '4', 'echo "Hello Bash!"', ['sh', 'shell', 'zsh'], 'sh'],
+  sql: ['SQL', '🗄️', 82, null, 'sql', '4', "SELECT 'Hello SQL!' AS msg;", ['sqlite', 'sqlite3'], 'sqlite'],
+  r: ['R', '📊', 80, null, 'r', '4', 'cat("Hello R!\\n")', ['rlang'], 'r'],
+  lua: ['Lua', '🌙', 64, 'lua-5.4.7', 'lua', '3', 'print("Hello Lua!")', [], 'lua'],
+  perl: ['Perl', '🐪', 85, 'perl-5.44.0', 'perl', '4', 'print "Hello Perl!\\n";', ['pl'], null],
+  scala: ['Scala', '🔴', 81, 'scala-3.5.1', 'scala', '4', 'object Main extends App{println("Hello Scala!")}', [], 'scala'],
+  haskell: ['Haskell', 'λ', 61, 'ghc-9.10.1', 'haskell', '4', 'main = putStrLn "Hello Haskell!"', ['hs'], null],
+  elixir: ['Elixir', '💧', 57, 'elixir-1.17.3', 'elixir', '4', 'IO.puts("Hello Elixir!")', ['ex', 'exs'], null],
+  erlang: ['Erlang', '📡', 58, 'erlang-27.1', 'erlang', '3', '-module(prog).\n-export([start/0]).\nstart() -> io:fwrite("Hello Erlang!~n").', ['erl'], null],
+  clojure: ['Clojure', '🌿', 86, null, 'clojure', '3', '(println "Hello Clojure!")', ['clj'], null],
+  fsharp: ['F#', '🔷', 87, null, 'fsharp', '1', 'printfn "Hello F#!"', ['fs', 'f#'], null],
+  ocaml: ['OCaml', '🐫', 65, 'ocaml-5.2.0', 'ocaml', '2', 'print_endline "Hello OCaml!"', ['ml'], null],
+  groovy: ['Groovy', '☕', 88, 'groovy-4.0.23', 'groovy', '4', 'println "Hello Groovy!"', [], null],
+  dart: ['Dart', '🎯', null, null, 'dart', '4', 'void main(){print("Hello Dart!");}', [], 'dart'],
+  julia: ['Julia', '🟣', null, 'julia-1.10.5', null, null, 'println("Hello Julia!")', ['jl'], 'julia'],
+  zig: ['Zig', '⚡', null, 'zig-0.16.0', null, null, 'const std = @import("std");\npub fn main() void { std.debug.print("Hello Zig!\\n", .{}); }', [], 'zig'],
+  nim: ['Nim', '👑', null, 'nim-2.4.2', 'nim', '3', 'echo "Hello Nim!"', [], null],
+  d: ['D', '🔶', 56, 'dmd-2.109.1', 'd', '2', 'import std.stdio;\nvoid main(){writeln("Hello D!");}', ['dlang'], null],
+  pascal: ['Pascal', '📐', 67, 'fpc-3.2.2', 'pascal', '3', "program p;\nbegin writeln('Hello Pascal!'); end.", ['pas', 'fpc'], null],
+  fortran: ['Fortran', '🧮', 59, null, 'fortran', '3', 'program hello\nprint *, "Hello Fortran!"\nend program', ['f90', 'f95'], null],
+  cobol: ['COBOL', '🏛️', 77, null, 'cobol', '3', '       IDENTIFICATION DIVISION.\n       PROGRAM-ID. HI.\n       PROCEDURE DIVISION.\n           DISPLAY "Hello COBOL!".\n           STOP RUN.', ['cob', 'cbl'], null],
+  lisp: ['Common Lisp', '🧠', 55, 'sbcl-2.4.9', 'clisp', '3', '(format t "Hello Lisp!~%")', ['cl', 'clisp', 'sbcl'], null],
+  scheme: ['Scheme', '🌀', null, null, 'scheme', '3', '(display "Hello Scheme!")(newline)', ['scm'], null],
+  prolog: ['Prolog', '🦉', 69, null, 'prolog', '2', ":- initialization(main).\nmain :- write('Hello Prolog!'), nl, halt.", ['pro'], null],
+  octave: ['Octave', '📈', 66, null, 'octave', '4', 'disp("Hello Octave!");', ['matlab', 'm'], null],
+  objc: ['Objective-C', '🍎', 79, null, 'objc', '4', '#import <Foundation/Foundation.h>\nint main(){NSLog(@"Hello Obj-C!");}', ['objectivec'], null],
+  vbnet: ['VB.NET', '🟦', 84, null, 'vbn', '4', 'Module M\nSub Main()\nSystem.Console.WriteLine("Hello VB.NET!")\nEnd Sub\nEnd Module', ['vb', 'vb.net'], null],
+  asm: ['Assembly', '🔩', 45, null, 'nasm', '4', 'section .data\nm db "Hi",10\nsection .text\nglobal _start\n_start:\nmov eax,4\nmov ebx,1\nmov ecx,m\nmov edx,3\nint 0x80\nmov eax,1\nxor ebx,ebx\nint 0x80', ['nasm', 'assembly', 's'], null],
+  basic: ['BASIC', '📼', 47, null, null, null, 'PRINT "Hello BASIC!"', ['fbc', 'freebasic'], null],
+  crystal: ['Crystal', '💠', null, 'crystal-1.13.3', null, null, 'puts "Hello Crystal!"', ['cr'], null],
+  coffeescript: ['CoffeeScript', '☕', null, null, 'coffeescript', '4', 'console.log "Hello CoffeeScript!"', ['coffee'], null],
+  racket: ['Racket', '🎓', null, null, 'racket', '3', '#lang racket\n(displayln "Hello Racket!")', ['rkt'], null],
+  brainfuck: ['Brainfuck', '🤯', null, null, 'brainfuck', '0', '++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.', ['bf'], null],
 };
 
 export const LANGUAGES = Object.freeze(
   Object.fromEntries(
-    Object.entries(RAW_LANGS).map(([key, [name, icon, judge0Id, wandbox, jdoodle, jdoodleVersion, sample]]) => [
+    Object.entries(RAW_LANGS).map(([key, [name, icon, judge0Id, wandbox, jdoodle, jdoodleVersion, sample, , codapi]]) => [
       key,
-      Object.freeze({ name, icon, judge0Id, wandbox, jdoodle, jdoodleVersion, sample }),
+      Object.freeze({ name, icon, judge0Id, wandbox, jdoodle, jdoodleVersion, sample, codapi: codapi || null }),
     ])
   )
 );
@@ -200,6 +200,38 @@ const fetchOptions = (extra) =>
     ? { ...extra, signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS) }
     : extra;
 
+async function runCodapi(langMeta, code, stdin) {
+  if (!langMeta.codapi) throw new Error(`Codapi does not support ${langMeta.name}`);
+  const res = await fetch(
+    'https://api.codapi.org/v1/exec',
+    fetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sandbox: langMeta.codapi,
+        command: 'run',
+        files: { '': code },
+        ...(stdin ? { stdin } : {}),
+      }),
+    })
+  );
+  if (!res.ok) throw new Error(`Codapi HTTP ${res.status}`);
+  const data = await res.json();
+  if (!isPlainObject(data)) throw new Error('Codapi returned invalid response');
+  const isSuccess = data.ok === true;
+
+  return {
+    success: isSuccess,
+    language: langMeta.name,
+    output: typeof data.stdout === 'string' ? data.stdout : '',
+    error: typeof data.stderr === 'string' ? data.stderr : '',
+    exitCode: isSuccess ? 0 : 1,
+    time: typeof data.duration === 'number' ? `${(data.duration / 1000).toFixed(2)}s` : null,
+    memory: null,
+    engine: 'Codapi',
+  };
+}
+
 async function runJudge0(langMeta, code, stdin) {
   if (!langMeta.judge0Id) throw new Error(`Judge0 does not support ${langMeta.name}`);
   const res = await fetch(
@@ -321,11 +353,15 @@ export async function executeCode(languageKey, sourceCode, stdin = '', preferred
   const hasJdoodle = Boolean(env.JDOODLE_CLIENT_ID && env.JDOODLE_CLIENT_SECRET);
 
   const engines =
-    preferredEngine === 'judge0' || preferredEngine === 'wandbox' || preferredEngine === 'jdoodle'
+    preferredEngine === 'codapi' ||
+    preferredEngine === 'judge0' ||
+    preferredEngine === 'wandbox' ||
+    preferredEngine === 'jdoodle'
       ? [preferredEngine]
       : [
-          ...(langMeta.judge0Id ? ['judge0'] : []),
+          ...(langMeta.codapi ? ['codapi'] : []),
           ...(langMeta.wandbox ? ['wandbox'] : []),
+          ...(langMeta.judge0Id ? ['judge0'] : []),
           ...(hasJdoodle && langMeta.jdoodle ? ['jdoodle'] : []),
         ];
 
@@ -336,8 +372,9 @@ export async function executeCode(languageKey, sourceCode, stdin = '', preferred
   const errors = [];
   for (const eng of engines) {
     try {
-      if (eng === 'judge0') return await runJudge0(langMeta, sourceCode, stdin);
+      if (eng === 'codapi') return await runCodapi(langMeta, sourceCode, stdin);
       if (eng === 'wandbox') return await runWandbox(langMeta, sourceCode, stdin);
+      if (eng === 'judge0') return await runJudge0(langMeta, sourceCode, stdin);
       if (eng === 'jdoodle') {
         return await runJDoodle(langMeta, sourceCode, stdin, env.JDOODLE_CLIENT_ID, env.JDOODLE_CLIENT_SECRET);
       }

@@ -86,13 +86,19 @@ test('escaping and 4096-char budget keep balanced fences', () => {
 test('executeCode routes across engines and fails over cleanly', async () => {
   await assert.rejects(() => executeCode('python', '  '), /Source code is required/);
   globalThis.__mockFetch = async (url) => {
-    if (url.includes('judge0')) return { ok: false, status: 503 };
-    return { ok: true, json: async () => ({ status: 'err', program_output: '', program_error: 'boom' }) };
+    if (url.includes('codapi')) return { ok: false, status: 503 };
+    if (url.includes('wandbox')) {
+      return { ok: true, json: async () => ({ status: 'err', program_output: '', program_error: 'boom' }) };
+    }
+    return { ok: false, status: 502 };
   };
   const res = await executeCode('python', 'print(1)');
   assert.equal(res.engine, 'Wandbox');
   assert.equal(res.exitCode, 1);
 
   globalThis.__mockFetch = async () => ({ ok: true, json: async () => [] });
-  await assert.rejects(() => executeCode('python', 'print(1)'), /All engines failed.*judge0:.*wandbox:/);
+  await assert.rejects(
+    () => executeCode('python', 'print(1)'),
+    /All engines failed.*codapi:.*wandbox:.*judge0:/
+  );
 });
