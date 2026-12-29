@@ -1,4 +1,4 @@
-# code-interpreter-tgcloud-bot
+# code-runner
 
 Serverless Telegram bot for running code in **46 programming languages** directly in chat, built on **tgcloud** with automatic Codapi → Wandbox → Judge0 → JDoodle failover.
 
