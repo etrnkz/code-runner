@@ -1,0 +1,180 @@
+import { api } from 'sdk';
+import { db, eq, sql } from 'sdk/db';
+import { users, executions } from '../schema.js';
+import {
+  LANGUAGES,
+  buildLanguageKeyboard,
+  escapeCodeBlock,
+  escapeMarkdown,
+  executeCode,
+  formatExecutionReply,
+} from '../lib/interpreter.js';
+
+const DASHBOARD_EXTRA_ROWS = [
+  [
+    { text: '🚀 Run Quick Sample', callback_data: 'action:run_sample' },
+    { text: '📊 My Stats', callback_data: 'action:stats' },
+  ],
+];
+
+async function getOrCreateUser(from) {
+  let user = await db.select().from(users).where(eq(users.tgId, from.id)).get();
+  if (!user) {
+    const inserted = await db
+      .insert(users)
+      .values({
+        tgId: from.id,
+        firstName: from.first_name || 'Coder',
+        username: from.username || null,
+        defaultLanguage: 'python',
+      })
+      .returning()
+      .run();
+    user = inserted[0];
+  }
+  return user;
+}
+
+export default async function (callbackQuery) {
+  if (!callbackQuery?.data || !callbackQuery?.from?.id) return;
+
+  const data = callbackQuery.data;
+  const tgId = callbackQuery.from.id;
+  const chatId = callbackQuery.message?.chat?.id;
+  const messageId = callbackQuery.message?.message_id;
+
+  if (data.startsWith('set_lang:')) {
+    const requested = data.slice('set_lang:'.length);
+    const langKey = Object.prototype.hasOwnProperty.call(LANGUAGES, requested) ? requested : 'python';
+    const langInfo = LANGUAGES[langKey];
+
+    await getOrCreateUser(callbackQuery.from);
+    await db
+      .update(users)
+      .set({ defaultLanguage: langKey, updatedAt: sql`(unixepoch())` })
+      .where(eq(users.tgId, tgId))
+      .run();
+
+    await api.answerCallbackQuery({
+      callback_query_id: callbackQuery.id,
+      text: `Default language set to ${langInfo.name} ${langInfo.icon}!`,
+    });
+
+    if (chatId && messageId) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: `✅ *Default Language Updated!*\nNow active: ${langInfo.icon} *${langInfo.name}*\n\nSend any code or run a quick sample below:`,
+        parse_mode: 'Markdown',
+        reply_markup: {
+          inline_keyboard: [
+            [
+              { text: `🚀 Run ${langInfo.name} Sample`, callback_data: `run_sample:${langKey}` },
+              { text: '⚙️ Change Language', callback_data: 'action:menu_lang' },
+            ],
+          ],
+        },
+      });
+    }
+    return;
+  }
+
+  if (data === 'action:run_sample' || data.startsWith('run_sample:')) {
+    let langKey;
+    if (data.startsWith('run_sample:')) {
+      const requested = data.slice('run_sample:'.length);
+      langKey = Object.prototype.hasOwnProperty.call(LANGUAGES, requested) ? requested : 'python';
+    } else {
+      const user = await getOrCreateUser(callbackQuery.from);
+      langKey = Object.prototype.hasOwnProperty.call(LANGUAGES, user?.defaultLanguage)
+        ? user.defaultLanguage
+        : 'python';
+    }
+
+    const langInfo = LANGUAGES[langKey];
+    await api.answerCallbackQuery({
+      callback_query_id: callbackQuery.id,
+      text: `Executing ${langInfo.name} sample... ⏳`,
+    });
+
+    if (chatId) {
+      await api.sendChatAction({ chat_id: chatId, action: 'typing' });
+      try {
+        const res = await executeCode(langKey, langInfo.sample);
+        const reply =
+          formatExecutionReply(langKey, res, 'Sample') +
+          `\n\n*Code:*\n\`\`\`${langKey}\n${escapeCodeBlock(langInfo.sample)}\n\`\`\``;
+        await api.sendMessage({ chat_id: chatId, text: reply, parse_mode: 'Markdown' });
+      } catch (err) {
+        await api.sendMessage({
+          chat_id: chatId,
+          text: `❌ Sample execution error: ${escapeMarkdown(err?.message || 'Unknown error')}`,
+          parse_mode: 'Markdown',
+        });
+      }
+    }
+    return;
+  }
+
+  if (data === 'action:menu_lang') {
+    const user = await getOrCreateUser(callbackQuery.from);
+    const currentLang = LANGUAGES[user?.defaultLanguage] || LANGUAGES.python;
+    await api.answerCallbackQuery({ callback_query_id: callbackQuery.id });
+
+    if (chatId && messageId) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text: `⚙️ *Select your default language:*\nCurrently active: ${currentLang.icon} *${currentLang.name}*`,
+        parse_mode: 'Markdown',
+        reply_markup: buildLanguageKeyboard(),
+      });
+    }
+    return;
+  }
+
+  if (data === 'action:stats') {
+    const user = await getOrCreateUser(callbackQuery.from);
+    const count = await db.$count(executions, eq(executions.userTgId, tgId));
+    await api.answerCallbackQuery({ callback_query_id: callbackQuery.id });
+
+    if (chatId && messageId) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text:
+          `📊 *Your Code Execution Stats*\n\n` +
+          `👤 *User:* ${escapeMarkdown(user?.firstName || 'Coder')}\n` +
+          `🎯 *Default Language:* \`${user?.defaultLanguage || 'python'}\`\n` +
+          `⚡ *Total Executions:* ${count}`,
+        parse_mode: 'Markdown',
+        reply_markup: {
+          inline_keyboard: [[{ text: '🔙 Back to Dashboard', callback_data: 'action:back_start' }]],
+        },
+      });
+    }
+    return;
+  }
+
+  if (data === 'action:back_start') {
+    const user = await getOrCreateUser(callbackQuery.from);
+    const activeLang = LANGUAGES[user?.defaultLanguage] || LANGUAGES.python;
+    await api.answerCallbackQuery({ callback_query_id: callbackQuery.id });
+
+    if (chatId && messageId) {
+      await api.editMessageText({
+        chat_id: chatId,
+        message_id: messageId,
+        text:
+          `⚡ *Welcome to Code Interpreter Bot!*\n\n` +
+          `Run code in 10 languages directly inside Telegram.\n\n` +
+          `🎯 *Default Language:* ${activeLang.icon} *${activeLang.name}*`,
+        parse_mode: 'Markdown',
+        reply_markup: buildLanguageKeyboard(DASHBOARD_EXTRA_ROWS),
+      });
+    }
+    return;
+  }
+
+  await api.answerCallbackQuery({ callback_query_id: callbackQuery.id });
+}

@@ -1,13 +1,149 @@
-// handlers/message.js — runs on each `message` update. The file name is the
-// Telegram update type; the platform calls the default export with the matching
-// payload (here, a Message). The full update is available as `ctx.update`.
-
 import { api } from 'sdk';
+import { db, eq, sql } from 'sdk/db';
+import { users, executions } from '../schema.js';
+import {
+  LANGUAGES,
+  buildLanguageKeyboard,
+  escapeMarkdown,
+  executeCode,
+  formatExecutionReply,
+  parseExecutionInput,
+} from '../lib/interpreter.js';
 
-export default async function (message, ctx) {
-  // Echo the text back — replace with your own logic.
-  await api.sendMessage({
-    chat_id: message.chat.id,
-    text: `You said: ${message.text ?? '(no text)'}`,
-  });
+const DASHBOARD_EXTRA_ROWS = [
+  [
+    { text: '🚀 Run Quick Sample', callback_data: 'action:run_sample' },
+    { text: '📊 My Stats', callback_data: 'action:stats' },
+  ],
+];
+
+export default async function (message) {
+  if (!message?.from?.id || !message?.chat?.id) return;
+
+  const chatId = message.chat.id;
+  const tgId = message.from.id;
+  const rawText = typeof message.text === 'string' ? message.text.trim() : '';
+
+  let user = await db.select().from(users).where(eq(users.tgId, tgId)).get();
+  if (!user) {
+    const inserted = await db
+      .insert(users)
+      .values({
+        tgId,
+        firstName: message.from.first_name || 'Coder',
+        username: message.from.username || null,
+        defaultLanguage: 'python',
+      })
+      .returning()
+      .run();
+    user = inserted[0];
+  }
+
+  if (rawText === '/start') {
+    const activeLang = LANGUAGES[user.defaultLanguage] || LANGUAGES.python;
+    const startMsg =
+      `⚡ *Welcome to Code Interpreter Bot!*\n\n` +
+      `Run code in 10 languages directly inside Telegram.\n\n` +
+      `🎯 *Default Language:* ${activeLang.icon} *${activeLang.name}*\n\n` +
+      `💻 *Quick Usage:*\n` +
+      `• Send a code block: \`\`\`python\\nprint(123)\\n\`\`\`\n` +
+      `• Use shortcuts: \`/py\`, \`/js\`, \`/ts\`, \`/cpp\`, \`/rs\`, \`/go\`, \`/sh\`\n` +
+      `• Or send raw code directly!`;
+
+    await api.sendMessage({
+      chat_id: chatId,
+      text: startMsg,
+      parse_mode: 'Markdown',
+      reply_markup: buildLanguageKeyboard(DASHBOARD_EXTRA_ROWS),
+    });
+    return;
+  }
+
+  if (rawText === '/help') {
+    const helpMsg =
+      `📖 *Code Interpreter Commands*\n\n` +
+      `• /start - Main dashboard & language switch\n` +
+      `• /lang - Set your default programming language\n` +
+      `• /stats - Your total execution stats\n\n` +
+      `🚀 *Direct Runner Shortcuts:*\n` +
+      `• \`/py <code>\` · \`/js <code>\` · \`/ts <code>\` · \`/cpp <code>\`\n` +
+      `• \`/rs <code>\` · \`/go <code>\` · \`/sh <code>\` · \`/java <code>\` · \`/php <code>\``;
+
+    await api.sendMessage({ chat_id: chatId, text: helpMsg, parse_mode: 'Markdown' });
+    return;
+  }
+
+  if (rawText === '/lang') {
+    const activeLang = LANGUAGES[user.defaultLanguage] || LANGUAGES.python;
+    await api.sendMessage({
+      chat_id: chatId,
+      text: `⚙️ *Select your default language:*\nCurrently: ${activeLang.icon} *${activeLang.name}*`,
+      parse_mode: 'Markdown',
+      reply_markup: buildLanguageKeyboard(),
+    });
+    return;
+  }
+
+  if (rawText === '/stats') {
+    const totalRuns = await db.$count(executions, eq(executions.userTgId, tgId));
+    await api.sendMessage({
+      chat_id: chatId,
+      text:
+        `📊 *Your Code Execution Stats*\n\n` +
+        `👤 *User:* ${escapeMarkdown(user.firstName || 'Coder')}\n` +
+        `🎯 *Default Language:* \`${user.defaultLanguage || 'python'}\`\n` +
+        `⚡ *Total Executions:* ${totalRuns}`,
+      parse_mode: 'Markdown',
+    });
+    return;
+  }
+
+  const { language: targetLang, code: codeToRun } = parseExecutionInput(rawText, user.defaultLanguage);
+  if (!codeToRun) {
+    await api.sendMessage({ chat_id: chatId, text: 'Send a code snippet to execute!' });
+    return;
+  }
+
+  await api.sendChatAction({ chat_id: chatId, action: 'typing' });
+
+  const startTime = Date.now();
+  try {
+    const res = await executeCode(targetLang, codeToRun);
+    const durationMs = Date.now() - startTime;
+
+    await db
+      .insert(executions)
+      .values({
+        userTgId: tgId,
+        language: targetLang,
+        code: codeToRun,
+        output: res.output || null,
+        error: res.error || null,
+        exitCode: res.exitCode,
+        durationMs,
+      })
+      .run();
+
+    await db
+      .update(users)
+      .set({
+        totalRuns: sql`total_runs + 1`,
+        updatedAt: sql`(unixepoch())`,
+      })
+      .where(eq(users.tgId, tgId))
+      .run();
+
+    await api.sendMessage({
+      chat_id: chatId,
+      text: formatExecutionReply(targetLang, res),
+      parse_mode: 'Markdown',
+    });
+  } catch (err) {
+    console.error('Execution Error:', err);
+    await api.sendMessage({
+      chat_id: chatId,
+      text: `❌ *Execution Failed:*\n_${escapeMarkdown(err?.message || 'Unknown error')}_`,
+      parse_mode: 'Markdown',
+    });
+  }
 }

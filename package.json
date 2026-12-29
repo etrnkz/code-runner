@@ -1,5 +1,7 @@
 {
   "name": "code-interpreter-tgcloud-bot",
+  "version": "1.0.0",
+  "type": "module",
   "private": true,
   "devDependencies": {
     "@tgcloud/cli": "^0.2.0"
@@ -7,6 +9,7 @@
   "scripts": {
     "deploy": "tgcloud push",
     "status": "tgcloud status",
-    "run": "tgcloud run"
+    "run": "tgcloud run",
+    "test": "node --test tests/interpreter.test.js"
   }
 }
