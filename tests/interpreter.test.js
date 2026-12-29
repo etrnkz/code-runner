@@ -132,3 +132,28 @@ test('executeCode fails over from Judge0 to Wandbox and handles NaN status', asy
   assert.equal(res.exitCode, 1);
   assert.equal(res.error, 'boom');
 });
+
+test('formatExecutionReply keeps balanced fences on huge dual output', () => {
+  const huge = formatExecutionReply('python', {
+    output: 'a'.repeat(5000),
+    error: 'b'.repeat(5000),
+    time: '0.1`s',
+    memory: '12`MB',
+    exitCode: 1,
+  });
+  assert.ok(huge.length <= MAX_TELEGRAM_MESSAGE);
+  const fences = huge.match(/```/g) || [];
+  assert.equal(fences.length, 4);
+  assert.ok(huge.endsWith('```'));
+});
+
+test('escapeCodeBlock neutralizes trailing backtick and rejects array JSON', async () => {
+  assert.equal(escapeCodeBlock('hello`'), "hello'");
+  globalThis.__mf = undefined;
+  globalThis.__mockFetch = async () => ({ ok: true, json: async () => [] });
+  await assert.rejects(() => executeCode('python', 'print(1)'), /invalid response/);
+  await assert.rejects(
+    () => executeCode('typescript', 'const x: number = 1;', '', 'jdoodle'),
+    /does not support TypeScript/
+  );
+});

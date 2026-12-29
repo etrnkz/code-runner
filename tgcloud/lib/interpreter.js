@@ -3,6 +3,7 @@ import { fetch } from 'sdk/fetch';
 export const PROVIDERS = ['auto', 'judge0', 'wandbox', 'jdoodle'];
 export const MAX_OUTPUT_LENGTH = 3500;
 export const MAX_TELEGRAM_MESSAGE = 4000;
+export const ENGINE_TIMEOUT_MS = 15_000;
 
 export const LANGUAGES = {
   python: {
@@ -127,14 +128,32 @@ export function resolveLanguage(input, fallback = 'python') {
   return Object.hasOwn(LANG_ALIASES, clean) ? LANG_ALIASES[clean] : safeFallback;
 }
 
+export function getLanguageInfo(langKey) {
+  return (typeof langKey === 'string' && Object.hasOwn(LANGUAGES, langKey) && LANGUAGES[langKey]) || LANGUAGES.python;
+}
+
 export function escapeMarkdown(text) {
   return String(text ?? '').replace(/([\\_*`[\]])/g, '\\$1');
 }
 
+export function escapeInlineCode(text, maxLen = 40) {
+  const str = String(text ?? '').replace(/`/g, "'");
+  return str.length <= maxLen ? str : str.slice(0, maxLen);
+}
+
 export function escapeCodeBlock(text, maxLen = MAX_OUTPUT_LENGTH) {
-  const str = String(text ?? '').replace(/```/g, "'''");
-  if (str.length <= maxLen) return str;
-  return `${str.slice(0, maxLen)}\n... (truncated)`;
+  let str = String(text ?? '').replace(/```/g, "'''");
+  if (str.length > maxLen) {
+    const suffix = '\n... (truncated)';
+    str = `${str.slice(0, Math.max(0, maxLen - suffix.length))}${suffix}`;
+  }
+  return str.replace(/`$/, "'");
+}
+
+export function formatErrorText(err, maxLen = 1000) {
+  const raw = String(err?.message || err || 'Unknown error');
+  const clipped = raw.length <= maxLen ? raw : `${raw.slice(0, maxLen)}...`;
+  return escapeMarkdown(clipped);
 }
 
 export function buildLanguageKeyboard(extraRows = []) {
@@ -189,49 +208,63 @@ export function parseExecutionInput(rawText, defaultLanguage = 'python') {
 }
 
 export function formatExecutionReply(langKey, res, titlePrefix = '') {
-  const langInfo = (Object.hasOwn(LANGUAGES, langKey) && LANGUAGES[langKey]) || LANGUAGES.python;
+  const langInfo = getLanguageInfo(langKey);
   const heading = titlePrefix ? `${titlePrefix} ${langInfo.name}` : `${langInfo.name} Execution`;
   let header = `*${langInfo.icon} ${heading}*\n`;
-  if (res.time) {
-    header += `⏱️ *Time:* \`${escapeCodeBlock(res.time, 40)}\` | 💾 *Mem:* \`${escapeCodeBlock(res.memory || 'N/A', 40)}\`\n`;
+  if (res.time !== null && res.time !== undefined && res.time !== '') {
+    header += `⏱️ *Time:* \`${escapeInlineCode(res.time)}\` | 💾 *Mem:* \`${escapeInlineCode(res.memory || 'N/A')}\`\n`;
   }
 
-  const sections = [];
   const hasOut = Boolean(res.output);
   const hasErr = Boolean(res.error);
-  const budget = Math.max(200, MAX_TELEGRAM_MESSAGE - header.length - 80);
+  if (!hasOut && !hasErr) {
+    return `${header}\n_Process finished with exit code ${res.exitCode} (No output)._`;
+  }
+
+  const outWrapper = '\n*Stdout:*\n```\n\n```';
+  const errWrapper = '\n*Stderr / Compile Info:*\n```\n\n```';
+  const overhead = (hasOut ? outWrapper.length : 0) + (hasErr ? errWrapper.length : 0);
+  const budget = Math.max(40, MAX_TELEGRAM_MESSAGE - header.length - overhead);
   const eachCap = hasOut && hasErr ? Math.floor(budget / 2) : budget;
 
+  const sections = [];
   if (hasOut) {
     sections.push(`\n*Stdout:*\n\`\`\`\n${escapeCodeBlock(res.output, eachCap)}\n\`\`\``);
   }
   if (hasErr) {
     sections.push(`\n*Stderr / Compile Info:*\n\`\`\`\n${escapeCodeBlock(res.error, eachCap)}\n\`\`\``);
   }
-  if (!hasOut && !hasErr) {
-    sections.push(`\n_Process finished with exit code ${res.exitCode} (No output)._`);
-  }
+  return header + sections.join('');
+}
 
-  const reply = header + sections.join('');
-  return reply.length <= MAX_TELEGRAM_MESSAGE
-    ? reply
-    : `${reply.slice(0, MAX_TELEGRAM_MESSAGE - 20)}\n... (truncated)`;
+function fetchOptions(extra) {
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+    return { ...extra, signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS) };
+  }
+  return extra;
+}
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 async function runJudge0(langMeta, code, stdin) {
-  const res = await fetch('https://ce.judge0.com/submissions?wait=true', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      source_code: code,
-      language_id: langMeta.judge0Id,
-      stdin: stdin || undefined,
-    }),
-  });
+  const res = await fetch(
+    'https://ce.judge0.com/submissions?wait=true',
+    fetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        source_code: code,
+        language_id: langMeta.judge0Id,
+        stdin: stdin || undefined,
+      }),
+    })
+  );
 
   if (!res.ok) throw new Error(`Judge0 HTTP ${res.status}`);
   const data = await res.json();
-  if (!data || typeof data !== 'object') throw new Error('Judge0 returned invalid response');
+  if (!isPlainObject(data)) throw new Error('Judge0 returned invalid response');
   const stdout = typeof data.stdout === 'string' ? data.stdout : '';
   const isSuccess = data.status?.id === 3;
   const stderr =
@@ -247,26 +280,32 @@ async function runJudge0(langMeta, code, stdin) {
     output: stdout,
     error: stderr,
     exitCode: isSuccess ? 0 : 1,
-    time: data.time ? `${data.time}s` : null,
-    memory: data.memory ? `${Math.round((data.memory / 1024) * 10) / 10} MB` : null,
+    time: data.time !== null && data.time !== undefined && data.time !== '' ? `${data.time}s` : null,
+    memory:
+      data.memory !== null && data.memory !== undefined && Number.isFinite(Number(data.memory))
+        ? `${Math.round((Number(data.memory) / 1024) * 10) / 10} MB`
+        : null,
     engine: 'Judge0',
   };
 }
 
 async function runWandbox(langMeta, code, stdin) {
-  const res = await fetch('https://wandbox.org/api/compile.json', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      compiler: langMeta.wandbox,
-      code,
-      stdin: stdin || '',
-    }),
-  });
+  const res = await fetch(
+    'https://wandbox.org/api/compile.json',
+    fetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        compiler: langMeta.wandbox,
+        code,
+        stdin: stdin || '',
+      }),
+    })
+  );
 
   if (!res.ok) throw new Error(`Wandbox HTTP ${res.status}`);
   const data = await res.json();
-  if (!data || typeof data !== 'object') throw new Error('Wandbox returned invalid response');
+  if (!isPlainObject(data)) throw new Error('Wandbox returned invalid response');
   const stdout = typeof data.program_output === 'string' ? data.program_output : '';
   const stderr =
     (typeof data.program_error === 'string' && data.program_error) ||
@@ -293,22 +332,25 @@ async function runJDoodle(langMeta, code, stdin, clientId, clientSecret) {
     throw new Error('JDoodle requires JDOODLE_CLIENT_ID and JDOODLE_CLIENT_SECRET credentials');
   }
 
-  const res = await fetch('https://api.jdoodle.com/v1/execute', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      clientId,
-      clientSecret,
-      script: code,
-      stdin: stdin || '',
-      language: langMeta.jdoodle,
-      versionIndex: langMeta.jdoodleVersion,
-    }),
-  });
+  const res = await fetch(
+    'https://api.jdoodle.com/v1/execute',
+    fetchOptions({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        clientId,
+        clientSecret,
+        script: code,
+        stdin: stdin || '',
+        language: langMeta.jdoodle,
+        versionIndex: langMeta.jdoodleVersion,
+      }),
+    })
+  );
 
   if (!res.ok) throw new Error(`JDoodle HTTP ${res.status}`);
   const data = await res.json();
-  if (!data || typeof data !== 'object') throw new Error('JDoodle returned invalid response');
+  if (!isPlainObject(data)) throw new Error('JDoodle returned invalid response');
   const isSuccess = data.statusCode === 200;
   const memKb = Number.parseInt(data.memory, 10);
 
@@ -318,7 +360,7 @@ async function runJDoodle(langMeta, code, stdin, clientId, clientSecret) {
     output: typeof data.output === 'string' ? data.output : '',
     error: typeof data.error === 'string' ? data.error : '',
     exitCode: isSuccess ? 0 : 1,
-    time: data.cpuTime ? `${data.cpuTime}s` : null,
+    time: data.cpuTime !== null && data.cpuTime !== undefined && data.cpuTime !== '' ? `${data.cpuTime}s` : null,
     memory: Number.isFinite(memKb) ? `${Math.round((memKb / 1024) * 10) / 10} MB` : null,
     engine: 'JDoodle',
   };
@@ -330,7 +372,11 @@ export async function executeCode(languageKey, sourceCode, stdin = '', preferred
   }
 
   const langKey = resolveLanguage(languageKey);
-  const langMeta = LANGUAGES[langKey] || LANGUAGES.python;
+  const langMeta = getLanguageInfo(langKey);
+
+  if (preferredEngine === 'jdoodle' && langKey === 'typescript') {
+    throw new Error('JDoodle does not support TypeScript');
+  }
 
   const env = typeof process !== 'undefined' && process.env ? process.env : {};
   const hasJdoodle = Boolean(env.JDOODLE_CLIENT_ID && env.JDOODLE_CLIENT_SECRET);

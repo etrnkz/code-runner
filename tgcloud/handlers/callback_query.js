@@ -3,11 +3,16 @@ import { db, eq, sql } from 'sdk/db';
 import { users, executions } from '../schema.js';
 import {
   LANGUAGES,
+  MAX_TELEGRAM_MESSAGE,
   buildLanguageKeyboard,
   escapeCodeBlock,
+  escapeInlineCode,
   escapeMarkdown,
   executeCode,
+  formatErrorText,
   formatExecutionReply,
+  getLanguageInfo,
+  resolveLanguage,
 } from '../lib/interpreter.js';
 
 const DASHBOARD_EXTRA_ROWS = [
@@ -20,17 +25,21 @@ const DASHBOARD_EXTRA_ROWS = [
 async function getOrCreateUser(from) {
   let user = await db.select().from(users).where(eq(users.tgId, from.id)).get();
   if (!user) {
-    const inserted = await db
-      .insert(users)
-      .values({
-        tgId: from.id,
-        firstName: from.first_name || 'Coder',
-        username: from.username || null,
-        defaultLanguage: 'python',
-      })
-      .returning()
-      .run();
-    user = inserted[0];
+    try {
+      const inserted = await db
+        .insert(users)
+        .values({
+          tgId: from.id,
+          firstName: from.first_name || 'Coder',
+          username: from.username || null,
+          defaultLanguage: 'python',
+        })
+        .returning()
+        .run();
+      user = inserted[0];
+    } catch {
+      user = await db.select().from(users).where(eq(users.tgId, from.id)).get();
+    }
   }
   return user;
 }
@@ -45,7 +54,15 @@ export default async function (callbackQuery) {
 
   if (data.startsWith('set_lang:')) {
     const requested = data.slice('set_lang:'.length);
-    const langKey = Object.prototype.hasOwnProperty.call(LANGUAGES, requested) ? requested : 'python';
+    if (!Object.hasOwn(LANGUAGES, requested)) {
+      await api.answerCallbackQuery({
+        callback_query_id: callbackQuery.id,
+        text: `Unknown language: ${requested}`,
+        show_alert: true,
+      });
+      return;
+    }
+    const langKey = requested;
     const langInfo = LANGUAGES[langKey];
 
     await getOrCreateUser(callbackQuery.from);
@@ -83,15 +100,21 @@ export default async function (callbackQuery) {
     let langKey;
     if (data.startsWith('run_sample:')) {
       const requested = data.slice('run_sample:'.length);
-      langKey = Object.prototype.hasOwnProperty.call(LANGUAGES, requested) ? requested : 'python';
+      if (!Object.hasOwn(LANGUAGES, requested)) {
+        await api.answerCallbackQuery({
+          callback_query_id: callbackQuery.id,
+          text: `Unknown language: ${requested}`,
+          show_alert: true,
+        });
+        return;
+      }
+      langKey = requested;
     } else {
       const user = await getOrCreateUser(callbackQuery.from);
-      langKey = Object.prototype.hasOwnProperty.call(LANGUAGES, user?.defaultLanguage)
-        ? user.defaultLanguage
-        : 'python';
+      langKey = resolveLanguage(user?.defaultLanguage, 'python');
     }
 
-    const langInfo = LANGUAGES[langKey];
+    const langInfo = getLanguageInfo(langKey);
     await api.answerCallbackQuery({
       callback_query_id: callbackQuery.id,
       text: `Executing ${langInfo.name} sample... ⏳`,
@@ -103,12 +126,12 @@ export default async function (callbackQuery) {
         const res = await executeCode(langKey, langInfo.sample);
         const codeSection = `\n\n*Code:*\n\`\`\`${langKey}\n${escapeCodeBlock(langInfo.sample, 500)}\n\`\`\``;
         const body = formatExecutionReply(langKey, res, 'Sample');
-        const reply = body.length + codeSection.length <= 4000 ? body + codeSection : body;
+        const reply = body.length + codeSection.length <= MAX_TELEGRAM_MESSAGE ? body + codeSection : body;
         await api.sendMessage({ chat_id: chatId, text: reply, parse_mode: 'Markdown' });
       } catch (err) {
         await api.sendMessage({
           chat_id: chatId,
-          text: `❌ Sample execution error: ${escapeMarkdown(err?.message || 'Unknown error')}`,
+          text: `❌ Sample execution error: ${formatErrorText(err)}`,
           parse_mode: 'Markdown',
         });
       }
@@ -118,7 +141,7 @@ export default async function (callbackQuery) {
 
   if (data === 'action:menu_lang') {
     const user = await getOrCreateUser(callbackQuery.from);
-    const currentLang = LANGUAGES[user?.defaultLanguage] || LANGUAGES.python;
+    const currentLang = getLanguageInfo(user?.defaultLanguage);
     await api.answerCallbackQuery({ callback_query_id: callbackQuery.id });
 
     if (chatId && messageId) {
@@ -145,7 +168,7 @@ export default async function (callbackQuery) {
         text:
           `📊 *Your Code Execution Stats*\n\n` +
           `👤 *User:* ${escapeMarkdown(user?.firstName || 'Coder')}\n` +
-          `🎯 *Default Language:* \`${user?.defaultLanguage || 'python'}\`\n` +
+          `🎯 *Default Language:* \`${escapeInlineCode(resolveLanguage(user?.defaultLanguage, 'python'))}\`\n` +
           `⚡ *Total Executions:* ${count}`,
         parse_mode: 'Markdown',
         reply_markup: {
@@ -158,7 +181,7 @@ export default async function (callbackQuery) {
 
   if (data === 'action:back_start') {
     const user = await getOrCreateUser(callbackQuery.from);
-    const activeLang = LANGUAGES[user?.defaultLanguage] || LANGUAGES.python;
+    const activeLang = getLanguageInfo(user?.defaultLanguage);
     await api.answerCallbackQuery({ callback_query_id: callbackQuery.id });
 
     if (chatId && messageId) {

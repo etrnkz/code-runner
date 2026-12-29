@@ -2,12 +2,15 @@ import { api } from 'sdk';
 import { db, eq, sql } from 'sdk/db';
 import { users, executions } from '../schema.js';
 import {
-  LANGUAGES,
   buildLanguageKeyboard,
+  escapeInlineCode,
   escapeMarkdown,
   executeCode,
+  formatErrorText,
   formatExecutionReply,
+  getLanguageInfo,
   parseExecutionInput,
+  resolveLanguage,
 } from '../lib/interpreter.js';
 
 const DASHBOARD_EXTRA_ROWS = [
@@ -17,33 +20,44 @@ const DASHBOARD_EXTRA_ROWS = [
   ],
 ];
 
+async function getOrCreateUser(from) {
+  let user = await db.select().from(users).where(eq(users.tgId, from.id)).get();
+  if (!user) {
+    try {
+      const inserted = await db
+        .insert(users)
+        .values({
+          tgId: from.id,
+          firstName: from.first_name || 'Coder',
+          username: from.username || null,
+          defaultLanguage: 'python',
+        })
+        .returning()
+        .run();
+      user = inserted[0];
+    } catch {
+      user = await db.select().from(users).where(eq(users.tgId, from.id)).get();
+    }
+  }
+  return user;
+}
+
 export default async function (message) {
-  if (!message?.from?.id || !message?.chat?.id) return;
+  if (!message?.from?.id || !message?.chat?.id || typeof message.text !== 'string') return;
 
   const chatId = message.chat.id;
   const tgId = message.from.id;
-  const rawText = typeof message.text === 'string' ? message.text.trim() : '';
+  const rawText = message.text.trim();
+  if (!rawText) return;
 
-  let user = await db.select().from(users).where(eq(users.tgId, tgId)).get();
-  if (!user) {
-    const inserted = await db
-      .insert(users)
-      .values({
-        tgId,
-        firstName: message.from.first_name || 'Coder',
-        username: message.from.username || null,
-        defaultLanguage: 'python',
-      })
-      .returning()
-      .run();
-    user = inserted[0];
-  }
+  const user = await getOrCreateUser(message.from);
+  const activeLangKey = resolveLanguage(user?.defaultLanguage, 'python');
+  const activeLang = getLanguageInfo(activeLangKey);
 
   const cmdMatch = rawText.match(/^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]*))?$/);
   const cmdName = cmdMatch ? cmdMatch[1].toLowerCase() : null;
 
   if (cmdName === 'start') {
-    const activeLang = LANGUAGES[user.defaultLanguage] || LANGUAGES.python;
     const startMsg =
       `⚡ *Welcome to Code Interpreter Bot!*\n\n` +
       `Run code in 10 languages directly inside Telegram.\n\n` +
@@ -77,7 +91,6 @@ export default async function (message) {
   }
 
   if (cmdName === 'lang') {
-    const activeLang = LANGUAGES[user.defaultLanguage] || LANGUAGES.python;
     await api.sendMessage({
       chat_id: chatId,
       text: `⚙️ *Select your default language:*\nCurrently: ${activeLang.icon} *${activeLang.name}*`,
@@ -94,7 +107,7 @@ export default async function (message) {
       text:
         `📊 *Your Code Execution Stats*\n\n` +
         `👤 *User:* ${escapeMarkdown(user.firstName || 'Coder')}\n` +
-        `🎯 *Default Language:* \`${user.defaultLanguage || 'python'}\`\n` +
+        `🎯 *Default Language:* \`${escapeInlineCode(activeLangKey)}\`\n` +
         `⚡ *Total Executions:* ${totalRuns}`,
       parse_mode: 'Markdown',
     });
@@ -159,7 +172,7 @@ export default async function (message) {
     console.error('Execution Error:', err);
     await api.sendMessage({
       chat_id: chatId,
-      text: `❌ *Execution Failed:*\n_${escapeMarkdown(err?.message || 'Unknown error')}_`,
+      text: `❌ *Execution Failed:*\n_${formatErrorText(err)}_`,
       parse_mode: 'Markdown',
     });
   }
