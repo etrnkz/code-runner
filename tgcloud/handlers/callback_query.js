@@ -101,9 +101,9 @@ export default async function (callbackQuery) {
       await api.sendChatAction({ chat_id: chatId, action: 'typing' });
       try {
         const res = await executeCode(langKey, langInfo.sample);
-        const reply =
-          formatExecutionReply(langKey, res, 'Sample') +
-          `\n\n*Code:*\n\`\`\`${langKey}\n${escapeCodeBlock(langInfo.sample)}\n\`\`\``;
+        const codeSection = `\n\n*Code:*\n\`\`\`${langKey}\n${escapeCodeBlock(langInfo.sample, 500)}\n\`\`\``;
+        const body = formatExecutionReply(langKey, res, 'Sample');
+        const reply = body.length + codeSection.length <= 4000 ? body + codeSection : body;
         await api.sendMessage({ chat_id: chatId, text: reply, parse_mode: 'Markdown' });
       } catch (err) {
         await api.sendMessage({

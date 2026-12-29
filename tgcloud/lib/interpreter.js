@@ -2,6 +2,7 @@ import { fetch } from 'sdk/fetch';
 
 export const PROVIDERS = ['auto', 'judge0', 'wandbox', 'jdoodle'];
 export const MAX_OUTPUT_LENGTH = 3500;
+export const MAX_TELEGRAM_MESSAGE = 4000;
 
 export const LANGUAGES = {
   python: {
@@ -96,7 +97,7 @@ export const LANGUAGES = {
   },
 };
 
-const LANG_ALIASES = {
+const LANG_ALIASES = Object.assign(Object.create(null), {
   py: 'python',
   python: 'python',
   python3: 'python',
@@ -117,22 +118,23 @@ const LANG_ALIASES = {
   shell: 'bash',
   java: 'java',
   php: 'php',
-};
+});
 
-export function resolveLanguage(input) {
-  if (typeof input !== 'string' || !input.trim()) return 'python';
+export function resolveLanguage(input, fallback = 'python') {
+  const safeFallback = Object.hasOwn(LANGUAGES, fallback) ? fallback : 'python';
+  if (typeof input !== 'string' || !input.trim()) return safeFallback;
   const clean = input.toLowerCase().replace(/[^a-z0-9+#]/g, '');
-  return LANG_ALIASES[clean] || 'python';
+  return Object.hasOwn(LANG_ALIASES, clean) ? LANG_ALIASES[clean] : safeFallback;
 }
 
 export function escapeMarkdown(text) {
-  return String(text ?? '').replace(/([_*`[\]])/g, '\\$1');
+  return String(text ?? '').replace(/([\\_*`[\]])/g, '\\$1');
 }
 
-export function escapeCodeBlock(text) {
-  const str = String(text ?? '').replace(/`/g, "'");
-  if (str.length <= MAX_OUTPUT_LENGTH) return str;
-  return `${str.slice(0, MAX_OUTPUT_LENGTH)}\n... (truncated)`;
+export function escapeCodeBlock(text, maxLen = MAX_OUTPUT_LENGTH) {
+  const str = String(text ?? '').replace(/```/g, "'''");
+  if (str.length <= maxLen) return str;
+  return `${str.slice(0, maxLen)}\n... (truncated)`;
 }
 
 export function buildLanguageKeyboard(extraRows = []) {
@@ -149,6 +151,7 @@ export function buildLanguageKeyboard(extraRows = []) {
         { text: '⚡ C++', callback_data: 'set_lang:cpp' },
       ],
       [
+        { text: '⚙️ C', callback_data: 'set_lang:c' },
         { text: '🐚 Bash', callback_data: 'set_lang:bash' },
         { text: '☕ Java', callback_data: 'set_lang:java' },
         { text: '🐘 PHP', callback_data: 'set_lang:php' },
@@ -159,48 +162,60 @@ export function buildLanguageKeyboard(extraRows = []) {
 }
 
 export function parseExecutionInput(rawText, defaultLanguage = 'python') {
+  const safeDefault = resolveLanguage(defaultLanguage, 'python');
   const text = typeof rawText === 'string' ? rawText.trim() : '';
-  if (!text) return { language: resolveLanguage(defaultLanguage), code: '' };
+  if (!text) return { language: safeDefault, code: '' };
 
   const prefixMatch = text.match(
-    /^\/(py|python|python3|js|node|javascript|ts|typescript|cpp|c\+\+|c|rs|rust|go|golang|sh|bash|shell|java|php)(?:\s+([\s\S]+))?$/i
+    /^\/(py|python|python3|js|node|javascript|ts|typescript|cpp|c\+\+|c|rs|rust|go|golang|sh|bash|shell|java|php)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]+))?$/i
   );
   if (prefixMatch) {
     return {
-      language: resolveLanguage(prefixMatch[1]),
+      language: resolveLanguage(prefixMatch[1], safeDefault),
       code: (prefixMatch[2] || '').trim(),
     };
   }
 
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const blockMatch = normalized.match(/```([a-zA-Z0-9+#]*)[ \t]*\n([\s\S]*?)```/);
+  const blockMatch = normalized.match(/^[ \t]*```([a-zA-Z0-9+#]*)[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/m);
   if (blockMatch) {
     return {
-      language: blockMatch[1] ? resolveLanguage(blockMatch[1]) : resolveLanguage(defaultLanguage),
+      language: blockMatch[1] ? resolveLanguage(blockMatch[1], safeDefault) : safeDefault,
       code: blockMatch[2].trim(),
     };
   }
 
-  return { language: resolveLanguage(defaultLanguage), code: text };
+  return { language: safeDefault, code: text };
 }
 
 export function formatExecutionReply(langKey, res, titlePrefix = '') {
-  const langInfo = LANGUAGES[langKey] || LANGUAGES.python;
+  const langInfo = (Object.hasOwn(LANGUAGES, langKey) && LANGUAGES[langKey]) || LANGUAGES.python;
   const heading = titlePrefix ? `${titlePrefix} ${langInfo.name}` : `${langInfo.name} Execution`;
-  let reply = `*${langInfo.icon} ${heading}*\n`;
+  let header = `*${langInfo.icon} ${heading}*\n`;
   if (res.time) {
-    reply += `⏱️ *Time:* \`${escapeCodeBlock(res.time)}\` | 💾 *Mem:* \`${escapeCodeBlock(res.memory || 'N/A')}\`\n`;
+    header += `⏱️ *Time:* \`${escapeCodeBlock(res.time, 40)}\` | 💾 *Mem:* \`${escapeCodeBlock(res.memory || 'N/A', 40)}\`\n`;
   }
-  if (res.output) {
-    reply += `\n*Stdout:*\n\`\`\`\n${escapeCodeBlock(res.output)}\n\`\`\``;
+
+  const sections = [];
+  const hasOut = Boolean(res.output);
+  const hasErr = Boolean(res.error);
+  const budget = Math.max(200, MAX_TELEGRAM_MESSAGE - header.length - 80);
+  const eachCap = hasOut && hasErr ? Math.floor(budget / 2) : budget;
+
+  if (hasOut) {
+    sections.push(`\n*Stdout:*\n\`\`\`\n${escapeCodeBlock(res.output, eachCap)}\n\`\`\``);
   }
-  if (res.error) {
-    reply += `\n*Stderr / Compile Info:*\n\`\`\`\n${escapeCodeBlock(res.error)}\n\`\`\``;
+  if (hasErr) {
+    sections.push(`\n*Stderr / Compile Info:*\n\`\`\`\n${escapeCodeBlock(res.error, eachCap)}\n\`\`\``);
   }
-  if (!res.output && !res.error) {
-    reply += `\n_Process finished with exit code ${res.exitCode} (No output)._`;
+  if (!hasOut && !hasErr) {
+    sections.push(`\n_Process finished with exit code ${res.exitCode} (No output)._`);
   }
-  return reply;
+
+  const reply = header + sections.join('');
+  return reply.length <= MAX_TELEGRAM_MESSAGE
+    ? reply
+    : `${reply.slice(0, MAX_TELEGRAM_MESSAGE - 20)}\n... (truncated)`;
 }
 
 async function runJudge0(langMeta, code, stdin) {
@@ -218,11 +233,13 @@ async function runJudge0(langMeta, code, stdin) {
   const data = await res.json();
   if (!data || typeof data !== 'object') throw new Error('Judge0 returned invalid response');
   const stdout = typeof data.stdout === 'string' ? data.stdout : '';
+  const isSuccess = data.status?.id === 3;
   const stderr =
     (typeof data.stderr === 'string' && data.stderr) ||
     (typeof data.compile_output === 'string' && data.compile_output) ||
+    (typeof data.message === 'string' && data.message) ||
+    (!isSuccess && typeof data.status?.description === 'string' ? data.status.description : '') ||
     '';
-  const isSuccess = data.status?.id === 3;
 
   return {
     success: isSuccess,
@@ -254,6 +271,7 @@ async function runWandbox(langMeta, code, stdin) {
   const stderr =
     (typeof data.program_error === 'string' && data.program_error) ||
     (typeof data.compiler_error === 'string' && data.compiler_error) ||
+    (typeof data.compiler_message === 'string' && data.compiler_message) ||
     '';
   const isSuccess = String(data.status) === '0';
   const parsedExit = Number.parseInt(data.status, 10);
@@ -314,12 +332,15 @@ export async function executeCode(languageKey, sourceCode, stdin = '', preferred
   const langKey = resolveLanguage(languageKey);
   const langMeta = LANGUAGES[langKey] || LANGUAGES.python;
 
+  const env = typeof process !== 'undefined' && process.env ? process.env : {};
+  const hasJdoodle = Boolean(env.JDOODLE_CLIENT_ID && env.JDOODLE_CLIENT_SECRET);
+
   const engines =
     preferredEngine === 'judge0' || preferredEngine === 'wandbox' || preferredEngine === 'jdoodle'
       ? [preferredEngine]
-      : ['judge0', 'wandbox'];
-
-  const env = typeof process !== 'undefined' && process.env ? process.env : {};
+      : hasJdoodle && langKey !== 'typescript'
+        ? ['judge0', 'wandbox', 'jdoodle']
+        : ['judge0', 'wandbox'];
   let lastError = null;
   for (const eng of engines) {
     try {

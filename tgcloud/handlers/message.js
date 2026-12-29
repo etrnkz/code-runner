@@ -39,15 +39,18 @@ export default async function (message) {
     user = inserted[0];
   }
 
-  if (rawText === '/start') {
+  const cmdMatch = rawText.match(/^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]*))?$/);
+  const cmdName = cmdMatch ? cmdMatch[1].toLowerCase() : null;
+
+  if (cmdName === 'start') {
     const activeLang = LANGUAGES[user.defaultLanguage] || LANGUAGES.python;
     const startMsg =
       `⚡ *Welcome to Code Interpreter Bot!*\n\n` +
       `Run code in 10 languages directly inside Telegram.\n\n` +
       `🎯 *Default Language:* ${activeLang.icon} *${activeLang.name}*\n\n` +
       `💻 *Quick Usage:*\n` +
-      `• Send a code block: \`\`\`python\\nprint(123)\\n\`\`\`\n` +
-      `• Use shortcuts: \`/py\`, \`/js\`, \`/ts\`, \`/cpp\`, \`/rs\`, \`/go\`, \`/sh\`\n` +
+      `• Send a code block:\n\`\`\`python\nprint(123)\n\`\`\`\n` +
+      `• Use shortcuts: \`/py\`, \`/js\`, \`/ts\`, \`/cpp\`, \`/c\`, \`/rs\`, \`/go\`, \`/sh\`, \`/java\`, \`/php\`\n` +
       `• Or send raw code directly!`;
 
     await api.sendMessage({
@@ -59,21 +62,21 @@ export default async function (message) {
     return;
   }
 
-  if (rawText === '/help') {
+  if (cmdName === 'help') {
     const helpMsg =
       `📖 *Code Interpreter Commands*\n\n` +
       `• /start - Main dashboard & language switch\n` +
       `• /lang - Set your default programming language\n` +
       `• /stats - Your total execution stats\n\n` +
       `🚀 *Direct Runner Shortcuts:*\n` +
-      `• \`/py <code>\` · \`/js <code>\` · \`/ts <code>\` · \`/cpp <code>\`\n` +
+      `• \`/py <code>\` · \`/js <code>\` · \`/ts <code>\` · \`/cpp <code>\` · \`/c <code>\`\n` +
       `• \`/rs <code>\` · \`/go <code>\` · \`/sh <code>\` · \`/java <code>\` · \`/php <code>\``;
 
     await api.sendMessage({ chat_id: chatId, text: helpMsg, parse_mode: 'Markdown' });
     return;
   }
 
-  if (rawText === '/lang') {
+  if (cmdName === 'lang') {
     const activeLang = LANGUAGES[user.defaultLanguage] || LANGUAGES.python;
     await api.sendMessage({
       chat_id: chatId,
@@ -84,7 +87,7 @@ export default async function (message) {
     return;
   }
 
-  if (rawText === '/stats') {
+  if (cmdName === 'stats') {
     const totalRuns = await db.$count(executions, eq(executions.userTgId, tgId));
     await api.sendMessage({
       chat_id: chatId,
@@ -93,6 +96,20 @@ export default async function (message) {
         `👤 *User:* ${escapeMarkdown(user.firstName || 'Coder')}\n` +
         `🎯 *Default Language:* \`${user.defaultLanguage || 'python'}\`\n` +
         `⚡ *Total Executions:* ${totalRuns}`,
+      parse_mode: 'Markdown',
+    });
+    return;
+  }
+
+  const RUNNER_CMDS = new Set([
+    'py', 'python', 'python3', 'js', 'node', 'javascript',
+    'ts', 'typescript', 'cpp', 'c', 'rs', 'rust',
+    'go', 'golang', 'sh', 'bash', 'shell', 'java', 'php',
+  ]);
+  if (cmdName && !RUNNER_CMDS.has(cmdName)) {
+    await api.sendMessage({
+      chat_id: chatId,
+      text: `Unknown command \`/${escapeMarkdown(cmdName)}\`. Try /help for available commands.`,
       parse_mode: 'Markdown',
     });
     return;
