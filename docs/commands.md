@@ -6,22 +6,13 @@
 
 | Command | Action |
 |---|---|
-| `/start` | Open dashboard & language selector |
-| `/lang` | Switch default language |
+| `/start` | Dashboard & paginated language picker |
+| `/lang` | Browse all 46 languages |
 | `/stats` | Show total execution count |
-| `/help` | Show shortcut list |
+| `/help` | List all shortcuts |
 
 ## Runner Shortcuts
 
-- `/py <code>` — Python 3
-- `/js <code>` — JavaScript (Node.js)
-- `/ts <code>` — TypeScript
-- `/cpp <code>` — C++
-- `/c <code>` — C
-- `/rs <code>` — Rust
-- `/go <code>` — Go
-- `/sh <code>` — Bash
-- `/java <code>` — Java
-- `/php <code>` — PHP
+`/py`, `/js`, `/ts`, `/cpp`, `/c`, `/cs`, `/java`, `/rs`, `/go`, `/kt`, `/swift`, `/php`, `/rb`, `/sh`, `/sql`, `/r`, `/lua`, `/pl`, `/scala`, `/hs`, `/ex`, `/erl`, `/clj`, `/fs`, `/ml`, `/groovy`, `/dart`, `/jl`, `/zig`, `/nim`, `/d`, `/pas`, `/f90`, `/cob`, `/cl`, `/scm`, `/pro`, `/m`, `/objc`, `/vb`, `/asm`, `/basic`, `/cr`, `/coffee`, `/rkt`, `/bf`.
 
-You can also send fenced Markdown blocks (e.g. ```` ```rust ... ``` ````) or raw code using your default language.
+Fenced Markdown blocks (e.g. ```` ```rust ... ``` ````) and raw code in your default language also work.

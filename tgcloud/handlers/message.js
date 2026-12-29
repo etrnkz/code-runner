@@ -2,6 +2,9 @@ import { api } from 'sdk';
 import { db, eq, sql } from 'sdk/db';
 import { users, executions } from '../schema.js';
 import {
+  DASHBOARD_EXTRA_ROWS,
+  LANGUAGE_KEYS,
+  RUNNER_COMMANDS,
   buildLanguageKeyboard,
   escapeInlineCode,
   escapeMarkdown,
@@ -13,14 +16,7 @@ import {
   resolveLanguage,
 } from '../lib/interpreter.js';
 
-const DASHBOARD_EXTRA_ROWS = [
-  [
-    { text: '🚀 Run Quick Sample', callback_data: 'action:run_sample' },
-    { text: '📊 My Stats', callback_data: 'action:stats' },
-  ],
-];
-
-async function getOrCreateUser(from) {
+export async function getOrCreateUser(from) {
   let user = await db.select().from(users).where(eq(users.tgId, from.id)).get();
   if (!user) {
     try {
@@ -42,6 +38,26 @@ async function getOrCreateUser(from) {
   return user;
 }
 
+export async function recordExecution(tgId, language, code, res, durationMs) {
+  await db
+    .insert(executions)
+    .values({
+      userTgId: tgId,
+      language,
+      code,
+      output: res.output || null,
+      error: res.error || null,
+      exitCode: res.exitCode,
+      durationMs,
+    })
+    .run();
+  await db
+    .update(users)
+    .set({ totalRuns: sql`total_runs + 1`, updatedAt: sql`(unixepoch())` })
+    .where(eq(users.tgId, tgId))
+    .run();
+}
+
 export default async function (message) {
   if (!message?.from?.id || !message?.chat?.id || typeof message.text !== 'string') return;
 
@@ -54,48 +70,43 @@ export default async function (message) {
   const activeLangKey = resolveLanguage(user?.defaultLanguage, 'python');
   const activeLang = getLanguageInfo(activeLangKey);
 
-  const cmdMatch = rawText.match(/^\/([a-zA-Z0-9_]+)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]*))?$/);
-  const cmdName = cmdMatch ? cmdMatch[1].toLowerCase() : null;
+  const cmdMatch = rawText.match(/^\/([a-zA-Z0-9+#._-]+)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]*))?$/);
+  const cmdName = cmdMatch ? cmdMatch[1].toLowerCase().replace(/[^a-z0-9+#.]/g, '') : null;
 
   if (cmdName === 'start') {
-    const startMsg =
-      `⚡ *Welcome to Code Interpreter Bot!*\n\n` +
-      `Run code in 10 languages directly inside Telegram.\n\n` +
-      `🎯 *Default Language:* ${activeLang.icon} *${activeLang.name}*\n\n` +
-      `💻 *Quick Usage:*\n` +
-      `• Send a code block:\n\`\`\`python\nprint(123)\n\`\`\`\n` +
-      `• Use shortcuts: \`/py\`, \`/js\`, \`/ts\`, \`/cpp\`, \`/c\`, \`/rs\`, \`/go\`, \`/sh\`, \`/java\`, \`/php\`\n` +
-      `• Or send raw code directly!`;
-
     await api.sendMessage({
       chat_id: chatId,
-      text: startMsg,
+      text:
+        `⚡ *Welcome to Code Interpreter Bot!*\n\n` +
+        `Run code in ${LANGUAGE_KEYS.length} languages directly inside Telegram.\n\n` +
+        `🎯 *Default:* ${activeLang.icon} *${activeLang.name}*\n\n` +
+        `Send a fenced block, shortcut (\`/py\`, \`/js\`, \`/rs\`, \`/go\`, ...), or raw code.`,
       parse_mode: 'Markdown',
-      reply_markup: buildLanguageKeyboard(DASHBOARD_EXTRA_ROWS),
+      reply_markup: buildLanguageKeyboard(DASHBOARD_EXTRA_ROWS, 0),
     });
     return;
   }
 
   if (cmdName === 'help') {
-    const helpMsg =
-      `📖 *Code Interpreter Commands*\n\n` +
-      `• /start - Main dashboard & language switch\n` +
-      `• /lang - Set your default programming language\n` +
-      `• /stats - Your total execution stats\n\n` +
-      `🚀 *Direct Runner Shortcuts:*\n` +
-      `• \`/py <code>\` · \`/js <code>\` · \`/ts <code>\` · \`/cpp <code>\` · \`/c <code>\`\n` +
-      `• \`/rs <code>\` · \`/go <code>\` · \`/sh <code>\` · \`/java <code>\` · \`/php <code>\``;
-
-    await api.sendMessage({ chat_id: chatId, text: helpMsg, parse_mode: 'Markdown' });
+    await api.sendMessage({
+      chat_id: chatId,
+      text:
+        `📖 *Commands*\n` +
+        `• /start — Dashboard & language picker\n` +
+        `• /lang — Browse all ${LANGUAGE_KEYS.length} languages\n` +
+        `• /stats — Execution stats\n\n` +
+        `🚀 *Shortcuts:* \`/py\`, \`/js\`, \`/ts\`, \`/cpp\`, \`/c\`, \`/cs\`, \`/java\`, \`/rs\`, \`/go\`, \`/kt\`, \`/swift\`, \`/php\`, \`/rb\`, \`/sh\`, \`/sql\`, \`/r\`, \`/lua\`, \`/pl\`, \`/scala\`, \`/hs\`, \`/ex\`, \`/erl\`, \`/clj\`, \`/fs\`, \`/ml\`, \`/groovy\`, \`/dart\`, \`/jl\`, \`/zig\`, \`/nim\`, \`/d\`, \`/pas\`, \`/f90\`, \`/cob\`, \`/cl\`, \`/scm\`, \`/pro\`, \`/m\`, \`/objc\`, \`/vb\`, \`/asm\`, \`/basic\`, \`/cr\`, \`/coffee\`, \`/rkt\`, \`/bf\``,
+      parse_mode: 'Markdown',
+    });
     return;
   }
 
   if (cmdName === 'lang') {
     await api.sendMessage({
       chat_id: chatId,
-      text: `⚙️ *Select your default language:*\nCurrently: ${activeLang.icon} *${activeLang.name}*`,
+      text: `⚙️ *Select default language (${LANGUAGE_KEYS.length}):*\nActive: ${activeLang.icon} *${activeLang.name}*`,
       parse_mode: 'Markdown',
-      reply_markup: buildLanguageKeyboard(),
+      reply_markup: buildLanguageKeyboard([], 0),
     });
     return;
   }
@@ -105,30 +116,25 @@ export default async function (message) {
     await api.sendMessage({
       chat_id: chatId,
       text:
-        `📊 *Your Code Execution Stats*\n\n` +
-        `👤 *User:* ${escapeMarkdown(user.firstName || 'Coder')}\n` +
-        `🎯 *Default Language:* \`${escapeInlineCode(activeLangKey)}\`\n` +
-        `⚡ *Total Executions:* ${totalRuns}`,
+        `📊 *Execution Stats*\n\n` +
+        `👤 *User:* ${escapeMarkdown(user?.firstName || 'Coder')}\n` +
+        `🎯 *Default:* \`${escapeInlineCode(activeLangKey)}\`\n` +
+        `⚡ *Total Runs:* ${totalRuns}`,
       parse_mode: 'Markdown',
     });
     return;
   }
 
-  const RUNNER_CMDS = new Set([
-    'py', 'python', 'python3', 'js', 'node', 'javascript',
-    'ts', 'typescript', 'cpp', 'c', 'rs', 'rust',
-    'go', 'golang', 'sh', 'bash', 'shell', 'java', 'php',
-  ]);
-  if (cmdName && !RUNNER_CMDS.has(cmdName)) {
+  if (cmdName && !RUNNER_COMMANDS.has(cmdName)) {
     await api.sendMessage({
       chat_id: chatId,
-      text: `Unknown command \`/${escapeMarkdown(cmdName)}\`. Try /help for available commands.`,
+      text: `Unknown command \`/${escapeInlineCode(cmdName)}\`. Try /help.`,
       parse_mode: 'Markdown',
     });
     return;
   }
 
-  const { language: targetLang, code: codeToRun } = parseExecutionInput(rawText, user.defaultLanguage);
+  const { language: targetLang, code: codeToRun } = parseExecutionInput(rawText, activeLangKey);
   if (!codeToRun) {
     const hint = cmdName
       ? `Send code after \`/${escapeInlineCode(cmdName)}\`, e.g. \`/${escapeInlineCode(cmdName)} <code>\`.`
@@ -138,41 +144,16 @@ export default async function (message) {
   }
 
   await api.sendChatAction({ chat_id: chatId, action: 'typing' });
-
   const startTime = Date.now();
   try {
     const res = await executeCode(targetLang, codeToRun);
-    const durationMs = Date.now() - startTime;
-
-    await db
-      .insert(executions)
-      .values({
-        userTgId: tgId,
-        language: targetLang,
-        code: codeToRun,
-        output: res.output || null,
-        error: res.error || null,
-        exitCode: res.exitCode,
-        durationMs,
-      })
-      .run();
-
-    await db
-      .update(users)
-      .set({
-        totalRuns: sql`total_runs + 1`,
-        updatedAt: sql`(unixepoch())`,
-      })
-      .where(eq(users.tgId, tgId))
-      .run();
-
+    await recordExecution(tgId, targetLang, codeToRun, res, Date.now() - startTime);
     await api.sendMessage({
       chat_id: chatId,
       text: formatExecutionReply(targetLang, res),
       parse_mode: 'Markdown',
     });
   } catch (err) {
-    console.error('Execution Error:', err);
     await api.sendMessage({
       chat_id: chatId,
       text: `❌ *Execution Failed:*\n_${formatErrorText(err)}_`,

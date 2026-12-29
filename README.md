@@ -1,21 +1,21 @@
 # code-interpreter-tgcloud-bot
 
-Serverless Telegram bot for running code in 10 languages directly in chat, built on **tgcloud** with automatic Judge0 → Wandbox failover (plus optional JDoodle).
+Serverless Telegram bot for running code in **46 programming languages** directly in chat, built on **tgcloud** with automatic Judge0 → Wandbox → JDoodle failover.
 
 [Commands](./docs/commands.md) · [Architecture](./docs/architecture.md)
 
 ## Features
 
-- **10 Languages**: Python, JavaScript, TypeScript, C++, C, Rust, Go, Bash, Java, PHP.
-- **Multi-Engine Failover**: Routes through Judge0 CE with automatic fallback to Wandbox (optional JDoodle).
-- **Flexible Input**: Send shortcut commands (`/py`, `/js`, `/rs`, ...), fenced Markdown code blocks, or raw code in your default language.
-- **Inline Controls**: One-tap language switching, sample runner, and per-user execution stats.
-- **Execution Logging**: Stores user preferences, run counts, outputs, exit codes, and durations via `sdk/db`.
+- **46 Languages**: Python, JS, TS, C++, C, C#, Java, Rust, Go, Kotlin, Swift, PHP, Ruby, Bash, SQL, R, Lua, Perl, Scala, Haskell, Elixir, Erlang, Clojure, F#, OCaml, Groovy, Dart, Julia, Zig, Nim, D, Pascal, Fortran, COBOL, Lisp, Scheme, Prolog, Octave, Objective-C, VB.NET, Assembly, BASIC, Crystal, CoffeeScript, Racket, Brainfuck.
+- **Multi-Engine Failover**: Routes through Judge0 CE with automatic fallback to Wandbox and optional JDoodle (`JDOODLE_CLIENT_ID` / `JDOODLE_CLIENT_SECRET`).
+- **Paginated Inline Picker**: Browse all languages cleanly with `◀️ Prev` / `Next ▶️` controls.
+- **Flexible Input**: Shortcut commands (`/py`, `/js`, `/rs`, ...), fenced Markdown blocks, or raw code.
+- **Execution Logging**: Per-user preferences, run counts, outputs, exit codes, and durations via `sdk/db`.
 
 ## Quick Start
 
 ```bash
 npm install
 npm test
-npm run deploy
+npx tgcloud login && npx tgcloud push && npx tgcloud migrate
 ```

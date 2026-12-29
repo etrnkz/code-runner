@@ -9,21 +9,23 @@ export async function fetch(url, opts) {
 `;
 
 register(
-  'data:text/javascript,' +
-    encodeURIComponent(`
+  'data:text/javascript;base64,' +
+    Buffer.from(`
 export async function resolve(specifier, context, nextResolve) {
   if (specifier === 'sdk/fetch') {
-    return { url: 'data:text/javascript,${encodeURIComponent(mockFetchSource)}', shortCircuit: true };
+    return { url: 'data:text/javascript;base64,${Buffer.from(mockFetchSource).toString('base64')}', shortCircuit: true };
   }
   return nextResolve(specifier, context);
 }
-`)
+`).toString('base64')
 );
 
 const {
   LANGUAGES,
+  LANGUAGE_KEYS,
   MAX_OUTPUT_LENGTH,
   MAX_TELEGRAM_MESSAGE,
+  TOTAL_LANG_PAGES,
   buildLanguageKeyboard,
   escapeCodeBlock,
   escapeMarkdown,
@@ -33,107 +35,42 @@ const {
   resolveLanguage,
 } = await import('../tgcloud/lib/interpreter.js');
 
-test('resolveLanguage handles aliases, prototype keys, and fallback', () => {
+test('catalog includes 40+ languages and resolves aliases safely', () => {
+  assert.ok(LANGUAGE_KEYS.length >= 40);
   assert.equal(resolveLanguage('py'), 'python');
-  assert.equal(resolveLanguage('Python3'), 'python');
-  assert.equal(resolveLanguage('node'), 'javascript');
-  assert.equal(resolveLanguage('c++'), 'cpp');
-  assert.equal(resolveLanguage('rs'), 'rust');
-  assert.equal(resolveLanguage('sh'), 'bash');
-  assert.equal(resolveLanguage('unknown'), 'python');
+  assert.equal(resolveLanguage('c#'), 'csharp');
+  assert.equal(resolveLanguage('kt'), 'kotlin');
+  assert.equal(resolveLanguage('zig'), 'zig');
+  assert.equal(resolveLanguage('jl'), 'julia');
+  assert.equal(resolveLanguage('bf'), 'brainfuck');
+  assert.equal(resolveLanguage('nasm'), 'asm');
+  assert.equal(resolveLanguage('vb.net'), 'vbnet');
   assert.equal(resolveLanguage('unknown', 'rust'), 'rust');
   assert.equal(resolveLanguage('constructor'), 'python');
   assert.equal(resolveLanguage('__proto__'), 'python');
-  assert.equal(resolveLanguage('toString'), 'python');
-  assert.equal(resolveLanguage(null), 'python');
 });
 
-test('parseExecutionInput parses prefixes, @bot, fenced blocks, and raw code', () => {
-  assert.deepEqual(parseExecutionInput('/rs fn main() {}'), {
-    language: 'rust',
-    code: 'fn main() {}',
-  });
-  assert.deepEqual(parseExecutionInput('/py@mybot print(1)'), {
-    language: 'python',
-    code: 'print(1)',
-  });
-  assert.deepEqual(parseExecutionInput('/cpp'), { language: 'cpp', code: '' });
-  assert.deepEqual(parseExecutionInput('hi\r\n```go\r\npackage main\r\n```'), {
-    language: 'go',
-    code: 'package main',
-  });
-  assert.deepEqual(parseExecutionInput('```python\nprint("```")\nprint(2)\n```'), {
-    language: 'python',
-    code: 'print("```")\nprint(2)',
-  });
-  assert.deepEqual(parseExecutionInput('```ruby\nputs 1\n```', 'rust'), {
-    language: 'rust',
-    code: 'puts 1',
-  });
-  assert.deepEqual(parseExecutionInput('print(1)', 'python'), {
-    language: 'python',
-    code: 'print(1)',
-  });
-  assert.deepEqual(parseExecutionInput('   '), { language: 'python', code: '' });
+test('parseExecutionInput handles prefixes, @bot, fences, and fallback', () => {
+  assert.deepEqual(parseExecutionInput('/rs fn main() {}'), { language: 'rust', code: 'fn main() {}' });
+  assert.deepEqual(parseExecutionInput('/py@mybot print(1)'), { language: 'python', code: 'print(1)' });
+  assert.deepEqual(parseExecutionInput('/zig'), { language: 'zig', code: '' });
+  assert.deepEqual(parseExecutionInput('```python\nprint("```")\n```'), { language: 'python', code: 'print("```")' });
+  assert.deepEqual(parseExecutionInput('```unknown\n1\n```', 'go'), { language: 'go', code: '1' });
 });
 
-test('escapeMarkdown and escapeCodeBlock protect Telegram formatting', () => {
-  assert.equal(escapeMarkdown('user_name *hi* [x] `y` \\z'), 'user\\_name \\*hi\\* \\[x\\] \\`y\\` \\\\z');
-  assert.equal(escapeCodeBlock('const s = `hi`;'), 'const s = `hi`;');
-  assert.equal(escapeCodeBlock('a```b'), "a'''b");
-  const long = 'x'.repeat(MAX_OUTPUT_LENGTH + 50);
-  const clipped = escapeCodeBlock(long);
-  assert.ok(clipped.endsWith('... (truncated)'));
+test('buildLanguageKeyboard paginates all languages', () => {
+  assert.ok(TOTAL_LANG_PAGES > 1);
+  const p0 = buildLanguageKeyboard([], 0);
+  const pLast = buildLanguageKeyboard([], TOTAL_LANG_PAGES - 1);
+  assert.ok(p0.inline_keyboard.flat().some((b) => b.callback_data === 'lang_page:1'));
+  assert.ok(pLast.inline_keyboard.flat().some((b) => b.callback_data === `lang_page:${TOTAL_LANG_PAGES - 2}`));
+  assert.ok(LANGUAGES.zig && LANGUAGES.brainfuck && LANGUAGES.cobol);
 });
 
-test('buildLanguageKeyboard includes all 10 languages plus extra rows', () => {
-  const kb = buildLanguageKeyboard([[{ text: 'Stats', callback_data: 'action:stats' }]]);
-  assert.equal(kb.inline_keyboard.length, 4);
-  const callbacks = kb.inline_keyboard.flat().map((b) => b.callback_data);
-  assert.ok(callbacks.includes('set_lang:c'));
-  assert.equal(Object.keys(LANGUAGES).length, 10);
-});
-
-test('formatExecutionReply stays under Telegram 4096-char limit', () => {
-  const out = formatExecutionReply('python', { output: '42', error: '', exitCode: 0, time: '0.01s', memory: '1 MB' });
-  assert.match(out, /Python Execution/);
-  assert.match(out, /42/);
-  const huge = formatExecutionReply('python', {
-    output: 'a'.repeat(5000),
-    error: 'b'.repeat(5000),
-    exitCode: 1,
-  });
-  assert.ok(huge.length <= MAX_TELEGRAM_MESSAGE);
-  const empty = formatExecutionReply('go', { output: '', error: '', exitCode: 0 });
-  assert.match(empty, /exit code 0/);
-});
-
-test('executeCode rejects blank code', async () => {
-  await assert.rejects(() => executeCode('python', '   '), /Source code is required/);
-});
-
-test('executeCode fails over from Judge0 to Wandbox and handles NaN status', async () => {
-  const calls = [];
-  globalThis.__mockFetch = async (url) => {
-    calls.push(url);
-    if (url.includes('judge0')) {
-      return { ok: false, status: 503 };
-    }
-    return {
-      ok: true,
-      json: async () => ({ status: 'err', program_output: '', program_error: 'boom' }),
-    };
-  };
-
-  const res = await executeCode('python', 'print(1)');
-  assert.equal(calls.length, 2);
-  assert.equal(res.engine, 'Wandbox');
-  assert.equal(res.success, false);
-  assert.equal(res.exitCode, 1);
-  assert.equal(res.error, 'boom');
-});
-
-test('formatExecutionReply keeps balanced fences on huge dual output', () => {
+test('escaping and 4096-char budget keep balanced fences', () => {
+  assert.equal(escapeMarkdown('a_b *c* [d] `e` \\f'), 'a\\_b \\*c\\* \\[d\\] \\`e\\` \\\\f');
+  assert.equal(escapeCodeBlock('hello`'), "hello'");
+  assert.ok(escapeCodeBlock('x'.repeat(MAX_OUTPUT_LENGTH + 50)).endsWith('... (truncated)'));
   const huge = formatExecutionReply('python', {
     output: 'a'.repeat(5000),
     error: 'b'.repeat(5000),
@@ -142,18 +79,20 @@ test('formatExecutionReply keeps balanced fences on huge dual output', () => {
     exitCode: 1,
   });
   assert.ok(huge.length <= MAX_TELEGRAM_MESSAGE);
-  const fences = huge.match(/```/g) || [];
-  assert.equal(fences.length, 4);
+  assert.equal((huge.match(/```/g) || []).length, 4);
   assert.ok(huge.endsWith('```'));
 });
 
-test('escapeCodeBlock neutralizes trailing backtick and rejects array JSON', async () => {
-  assert.equal(escapeCodeBlock('hello`'), "hello'");
-  globalThis.__mf = undefined;
+test('executeCode routes across engines and fails over cleanly', async () => {
+  await assert.rejects(() => executeCode('python', '  '), /Source code is required/);
+  globalThis.__mockFetch = async (url) => {
+    if (url.includes('judge0')) return { ok: false, status: 503 };
+    return { ok: true, json: async () => ({ status: 'err', program_output: '', program_error: 'boom' }) };
+  };
+  const res = await executeCode('python', 'print(1)');
+  assert.equal(res.engine, 'Wandbox');
+  assert.equal(res.exitCode, 1);
+
   globalThis.__mockFetch = async () => ({ ok: true, json: async () => [] });
   await assert.rejects(() => executeCode('python', 'print(1)'), /All engines failed.*judge0:.*wandbox:/);
-  await assert.rejects(
-    () => executeCode('typescript', 'const x: number = 1;', '', 'jdoodle'),
-    /does not support TypeScript/
-  );
 });

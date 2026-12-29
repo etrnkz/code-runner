@@ -4,127 +4,95 @@ export const PROVIDERS = ['auto', 'judge0', 'wandbox', 'jdoodle'];
 export const MAX_OUTPUT_LENGTH = 3500;
 export const MAX_TELEGRAM_MESSAGE = 4000;
 export const ENGINE_TIMEOUT_MS = 15_000;
+export const LANGS_PER_PAGE = 9;
 
-export const LANGUAGES = {
-  python: {
-    name: 'Python',
-    icon: '🐍',
-    judge0Id: 71,
-    wandbox: 'cpython-3.12.7',
-    jdoodle: 'python3',
-    jdoodleVersion: '4',
-    sample: 'print("Hello from Python!")\nprint([x**2 for x in range(5)])',
-  },
-  javascript: {
-    name: 'JavaScript',
-    icon: '🟡',
-    judge0Id: 63,
-    wandbox: 'nodejs-20.17.0',
-    jdoodle: 'nodejs',
-    jdoodleVersion: '4',
-    sample: 'console.log("Hello from Node.js!");\nconsole.log([1,2,3].map(x => x*10));',
-  },
-  typescript: {
-    name: 'TypeScript',
-    icon: '🔷',
-    judge0Id: 74,
-    wandbox: 'typescript-5.6.2',
-    jdoodle: 'nodejs',
-    jdoodleVersion: '4',
-    sample: 'const greet = (name: string): string => `Hello, ${name}!`;\nconsole.log(greet("TypeScript"));',
-  },
-  cpp: {
-    name: 'C++',
-    icon: '⚡',
-    judge0Id: 54,
-    wandbox: 'gcc-head',
-    jdoodle: 'cpp17',
-    jdoodleVersion: '1',
-    sample: '#include <iostream>\nint main() {\n  std::cout << "Hello from C++!" << std::endl;\n  return 0;\n}',
-  },
-  c: {
-    name: 'C',
-    icon: '⚙️',
-    judge0Id: 50,
-    wandbox: 'gcc-head-c',
-    jdoodle: 'c',
-    jdoodleVersion: '5',
-    sample: '#include <stdio.h>\nint main() {\n  printf("Hello from C!\\n");\n  return 0;\n}',
-  },
-  rust: {
-    name: 'Rust',
-    icon: '🦀',
-    judge0Id: 73,
-    wandbox: 'rust-1.82.0',
-    jdoodle: 'rust',
-    jdoodleVersion: '4',
-    sample: 'fn main() {\n  println!("Hello from Rust!");\n  let sum: i32 = (1..=10).sum();\n  println!("Sum 1..10 = {}", sum);\n}',
-  },
-  go: {
-    name: 'Go',
-    icon: '🔵',
-    judge0Id: 60,
-    wandbox: 'go-1.23.2',
-    jdoodle: 'go',
-    jdoodleVersion: '4',
-    sample: 'package main\nimport "fmt"\nfunc main() {\n  fmt.Println("Hello from Go!")\n}',
-  },
-  bash: {
-    name: 'Bash',
-    icon: '🐚',
-    judge0Id: 46,
-    wandbox: 'bash',
-    jdoodle: 'bash',
-    jdoodleVersion: '4',
-    sample: 'echo "Hello from Bash!"\nuname -a',
-  },
-  java: {
-    name: 'Java',
-    icon: '☕',
-    judge0Id: 62,
-    wandbox: 'openjdk-jdk-22+36',
-    jdoodle: 'java',
-    jdoodleVersion: '4',
-    sample: 'public class Main {\n  public static void main(String[] args) {\n    System.out.println("Hello from Java!");\n  }\n}',
-  },
-  php: {
-    name: 'PHP',
-    icon: '🐘',
-    judge0Id: 68,
-    wandbox: 'php-8.3.12',
-    jdoodle: 'php',
-    jdoodleVersion: '4',
-    sample: '<?php\necho "Hello from PHP!\\n";\nprint_r(["status" => "active", "code" => 200]);',
-  },
+// Compact spec: [name, icon, judge0Id, wandbox, jdoodle, jdoodleVer, sample, aliases]
+const RAW_LANGS = {
+  python: ['Python', '🐍', 71, 'cpython-3.12.7', 'python3', '4', 'print("Hello from Python!")', ['py', 'python3']],
+  javascript: ['JavaScript', '🟡', 63, 'nodejs-20.17.0', 'nodejs', '4', 'console.log("Hello from JS!");', ['js', 'node', 'mjs']],
+  typescript: ['TypeScript', '🔷', 74, 'typescript-5.6.2', null, null, 'const s: string = "Hello TS!";\nconsole.log(s);', ['ts']],
+  cpp: ['C++', '⚡', 54, 'gcc-head', 'cpp17', '1', '#include <iostream>\nint main(){std::cout<<"Hello C++!\\n";}', ['c++', 'cxx', 'cc']],
+  c: ['C', '⚙️', 50, 'gcc-head-c', 'c', '5', '#include <stdio.h>\nint main(){printf("Hello C!\\n");}', ['clang']],
+  csharp: ['C#', '💜', 51, 'mono-6.12.0.199', 'csharp', '4', 'using System;\nclass P{static void Main()=>Console.WriteLine("Hello C#!");}', ['cs', 'c#', 'dotnet']],
+  java: ['Java', '☕', 62, 'openjdk-jdk-22+36', 'java', '4', 'public class Main{public static void main(String[]a){System.out.println("Hello Java!");}}', []],
+  rust: ['Rust', '🦀', 73, 'rust-1.82.0', 'rust', '4', 'fn main(){println!("Hello Rust!");}', ['rs']],
+  go: ['Go', '🔵', 60, 'go-1.23.2', 'go', '4', 'package main\nimport "fmt"\nfunc main(){fmt.Println("Hello Go!")}', ['golang']],
+  kotlin: ['Kotlin', '🟣', 78, null, 'kotlin', '3', 'fun main(){println("Hello Kotlin!")}', ['kt', 'kts']],
+  swift: ['Swift', '🧡', 83, 'swift-6.0.1', 'swift', '4', 'print("Hello Swift!")', []],
+  php: ['PHP', '🐘', 68, 'php-8.3.12', 'php', '4', '<?php echo "Hello PHP!\\n";', []],
+  ruby: ['Ruby', '💎', 72, 'ruby-3.3.5', 'ruby', '4', 'puts "Hello Ruby!"', ['rb']],
+  bash: ['Bash', '🐚', 46, 'bash', 'bash', '4', 'echo "Hello Bash!"', ['sh', 'shell', 'zsh']],
+  sql: ['SQL', '🗄️', 82, null, 'sql', '4', "SELECT 'Hello SQL!' AS msg;", ['sqlite', 'sqlite3']],
+  r: ['R', '📊', 80, null, 'r', '4', 'cat("Hello R!\\n")', ['rlang']],
+  lua: ['Lua', '🌙', 64, 'lua-5.4.7', 'lua', '3', 'print("Hello Lua!")', []],
+  perl: ['Perl', '🐪', 85, 'perl-5.40.0', 'perl', '4', 'print "Hello Perl!\\n";', ['pl']],
+  scala: ['Scala', '🔴', 81, 'scala-3.3.4', 'scala', '4', 'object Main extends App{println("Hello Scala!")}', []],
+  haskell: ['Haskell', 'λ', 61, 'ghc-9.10.1', 'haskell', '4', 'main = putStrLn "Hello Haskell!"', ['hs']],
+  elixir: ['Elixir', '💧', 57, 'elixir-1.17.3', 'elixir', '4', 'IO.puts("Hello Elixir!")', ['ex', 'exs']],
+  erlang: ['Erlang', '📡', 58, 'erlang-27.1', 'erlang', '3', '-module(prog).\n-export([start/0]).\nstart() -> io:fwrite("Hello Erlang!~n").', ['erl']],
+  clojure: ['Clojure', '🌿', 86, null, 'clojure', '3', '(println "Hello Clojure!")', ['clj']],
+  fsharp: ['F#', '🔷', 87, null, 'fsharp', '1', 'printfn "Hello F#!"', ['fs', 'f#']],
+  ocaml: ['OCaml', '🐫', 65, 'ocaml-5.2.0', 'ocaml', '2', 'print_endline "Hello OCaml!"', ['ml']],
+  groovy: ['Groovy', '☕', 88, 'groovy-4.0.23', 'groovy', '4', 'println "Hello Groovy!"', []],
+  dart: ['Dart', '🎯', null, null, 'dart', '4', 'void main(){print("Hello Dart!");}', []],
+  julia: ['Julia', '🟣', null, 'julia-1.11.0', null, null, 'println("Hello Julia!")', ['jl']],
+  zig: ['Zig', '⚡', null, 'zig-0.13.0', null, null, 'const std = @import("std");\npub fn main() void { std.debug.print("Hello Zig!\\n", .{}); }', []],
+  nim: ['Nim', '👑', null, 'nim-2.2.0', 'nim', '3', 'echo "Hello Nim!"', []],
+  d: ['D', '🔶', 56, 'dmd-2.109.1', 'd', '2', 'import std.stdio;\nvoid main(){writeln("Hello D!");}', ['dlang']],
+  pascal: ['Pascal', '📐', 67, 'fpc-3.2.2', 'pascal', '3', "program p;\nbegin writeln('Hello Pascal!'); end.", ['pas', 'fpc']],
+  fortran: ['Fortran', '🧮', 59, null, 'fortran', '3', 'program hello\nprint *, "Hello Fortran!"\nend program', ['f90', 'f95']],
+  cobol: ['COBOL', '🏛️', 77, null, 'cobol', '3', '       IDENTIFICATION DIVISION.\n       PROGRAM-ID. HI.\n       PROCEDURE DIVISION.\n           DISPLAY "Hello COBOL!".\n           STOP RUN.', ['cob', 'cbl']],
+  lisp: ['Common Lisp', '🧠', 55, 'sbcl-2.4.9', 'clisp', '3', '(format t "Hello Lisp!~%")', ['cl', 'clisp', 'sbcl']],
+  scheme: ['Scheme', '🌀', null, null, 'scheme', '3', '(display "Hello Scheme!")(newline)', ['scm']],
+  prolog: ['Prolog', '🦉', 69, null, 'prolog', '2', ":- initialization(main).\nmain :- write('Hello Prolog!'), nl, halt.", ['pro']],
+  octave: ['Octave', '📈', 66, null, 'octave', '4', 'disp("Hello Octave!");', ['matlab', 'm']],
+  objc: ['Objective-C', '🍎', 79, null, 'objc', '4', '#import <Foundation/Foundation.h>\nint main(){NSLog(@"Hello Obj-C!");}', ['objectivec']],
+  vbnet: ['VB.NET', '🟦', 84, null, 'vbn', '4', 'Module M\nSub Main()\nSystem.Console.WriteLine("Hello VB.NET!")\nEnd Sub\nEnd Module', ['vb', 'vb.net']],
+  asm: ['Assembly', '🔩', 45, null, 'nasm', '4', 'section .data\nm db "Hi",10\nsection .text\nglobal _start\n_start:\nmov eax,4\nmov ebx,1\nmov ecx,m\nmov edx,3\nint 0x80\nmov eax,1\nxor ebx,ebx\nint 0x80', ['nasm', 'assembly', 's']],
+  basic: ['BASIC', '📼', 47, null, null, null, 'PRINT "Hello BASIC!"', ['fbc', 'freebasic']],
+  crystal: ['Crystal', '💠', null, 'crystal-1.14.0', null, null, 'puts "Hello Crystal!"', ['cr']],
+  coffeescript: ['CoffeeScript', '☕', null, null, 'coffeescript', '4', 'console.log "Hello CoffeeScript!"', ['coffee']],
+  racket: ['Racket', '🎓', null, null, 'racket', '3', '#lang racket\n(displayln "Hello Racket!")', ['rkt']],
+  brainfuck: ['Brainfuck', '🤯', null, null, 'brainfuck', '0', '++++++++[>++++[>++>+++>+++>+<<<<-]>+>+>->>+[<]<-]>>.>---.+++++++..+++.>>.<-.<.+++.------.--------.>>+.>++.', ['bf']],
 };
 
-const LANG_ALIASES = Object.assign(Object.create(null), {
-  py: 'python',
-  python: 'python',
-  python3: 'python',
-  js: 'javascript',
-  javascript: 'javascript',
-  node: 'javascript',
-  ts: 'typescript',
-  typescript: 'typescript',
-  cpp: 'cpp',
-  'c++': 'cpp',
-  c: 'c',
-  rs: 'rust',
-  rust: 'rust',
-  go: 'go',
-  golang: 'go',
-  sh: 'bash',
-  bash: 'bash',
-  shell: 'bash',
-  java: 'java',
-  php: 'php',
-});
+export const LANGUAGES = Object.freeze(
+  Object.fromEntries(
+    Object.entries(RAW_LANGS).map(([key, [name, icon, judge0Id, wandbox, jdoodle, jdoodleVersion, sample]]) => [
+      key,
+      Object.freeze({ name, icon, judge0Id, wandbox, jdoodle, jdoodleVersion, sample }),
+    ])
+  )
+);
+
+export const LANGUAGE_KEYS = Object.freeze(Object.keys(LANGUAGES));
+export const TOTAL_LANG_PAGES = Math.ceil(LANGUAGE_KEYS.length / LANGS_PER_PAGE);
+
+const LANG_ALIASES = Object.create(null);
+for (const [key, spec] of Object.entries(RAW_LANGS)) {
+  LANG_ALIASES[key] = key;
+  for (const alias of spec[7]) LANG_ALIASES[alias] = key;
+}
+
+export const RUNNER_COMMANDS = new Set(Object.keys(LANG_ALIASES));
+
+const RE_NON_LANG = /[^a-z0-9+#.]/g;
+const RE_CMD = /^\/([a-zA-Z0-9+#._-]+)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]*))?$/;
+const RE_FENCE = /^[ \t]*```([a-zA-Z0-9+#._-]*)[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/m;
+const RE_MD_ESCAPE = /([\\_*`[\]])/g;
+const RE_TRIPLE_TICK = /```/g;
+
+export const DASHBOARD_EXTRA_ROWS = [
+  [
+    { text: '🚀 Run Quick Sample', callback_data: 'action:run_sample' },
+    { text: '📊 My Stats', callback_data: 'action:stats' },
+  ],
+];
 
 export function resolveLanguage(input, fallback = 'python') {
   const safeFallback = Object.hasOwn(LANGUAGES, fallback) ? fallback : 'python';
   if (typeof input !== 'string' || !input.trim()) return safeFallback;
-  const clean = input.toLowerCase().replace(/[^a-z0-9+#]/g, '');
+  const clean = input.toLowerCase().replace(RE_NON_LANG, '');
   return Object.hasOwn(LANG_ALIASES, clean) ? LANG_ALIASES[clean] : safeFallback;
 }
 
@@ -133,7 +101,7 @@ export function getLanguageInfo(langKey) {
 }
 
 export function escapeMarkdown(text) {
-  return String(text ?? '').replace(/([\\_*`[\]])/g, '\\$1');
+  return String(text ?? '').replace(RE_MD_ESCAPE, '\\$1');
 }
 
 export function escapeInlineCode(text, maxLen = 40) {
@@ -142,7 +110,7 @@ export function escapeInlineCode(text, maxLen = 40) {
 }
 
 export function escapeCodeBlock(text, maxLen = MAX_OUTPUT_LENGTH) {
-  let str = String(text ?? '').replace(/```/g, "'''");
+  let str = String(text ?? '').replace(RE_TRIPLE_TICK, "'''");
   if (str.length > maxLen) {
     const suffix = '\n... (truncated)';
     str = `${str.slice(0, Math.max(0, maxLen - suffix.length))}${suffix}`;
@@ -152,32 +120,29 @@ export function escapeCodeBlock(text, maxLen = MAX_OUTPUT_LENGTH) {
 
 export function formatErrorText(err, maxLen = 1000) {
   const raw = String(err?.message || err || 'Unknown error');
-  const clipped = raw.length <= maxLen ? raw : `${raw.slice(0, maxLen)}...`;
-  return escapeMarkdown(clipped);
+  return escapeMarkdown(raw.length <= maxLen ? raw : `${raw.slice(0, maxLen)}...`);
 }
 
-export function buildLanguageKeyboard(extraRows = []) {
-  return {
-    inline_keyboard: [
-      [
-        { text: '🐍 Python', callback_data: 'set_lang:python' },
-        { text: '🟡 JavaScript', callback_data: 'set_lang:javascript' },
-        { text: '🔷 TypeScript', callback_data: 'set_lang:typescript' },
-      ],
-      [
-        { text: '🦀 Rust', callback_data: 'set_lang:rust' },
-        { text: '🔵 Go', callback_data: 'set_lang:go' },
-        { text: '⚡ C++', callback_data: 'set_lang:cpp' },
-      ],
-      [
-        { text: '⚙️ C', callback_data: 'set_lang:c' },
-        { text: '🐚 Bash', callback_data: 'set_lang:bash' },
-        { text: '☕ Java', callback_data: 'set_lang:java' },
-        { text: '🐘 PHP', callback_data: 'set_lang:php' },
-      ],
-      ...extraRows,
-    ],
-  };
+export function buildLanguageKeyboard(extraRows = [], page = 0) {
+  const safePage = Math.max(0, Math.min(TOTAL_LANG_PAGES - 1, Number(page) || 0));
+  const slice = LANGUAGE_KEYS.slice(safePage * LANGS_PER_PAGE, (safePage + 1) * LANGS_PER_PAGE);
+  const rows = [];
+  for (let i = 0; i < slice.length; i += 3) {
+    rows.push(
+      slice.slice(i, i + 3).map((key) => {
+        const info = LANGUAGES[key];
+        return { text: `${info.icon} ${info.name}`, callback_data: `set_lang:${key}` };
+      })
+    );
+  }
+  if (TOTAL_LANG_PAGES > 1) {
+    const nav = [];
+    if (safePage > 0) nav.push({ text: '◀️ Prev', callback_data: `lang_page:${safePage - 1}` });
+    nav.push({ text: `${safePage + 1}/${TOTAL_LANG_PAGES}`, callback_data: 'noop' });
+    if (safePage < TOTAL_LANG_PAGES - 1) nav.push({ text: 'Next ▶️', callback_data: `lang_page:${safePage + 1}` });
+    rows.push(nav);
+  }
+  return { inline_keyboard: [...rows, ...extraRows] };
 }
 
 export function parseExecutionInput(rawText, defaultLanguage = 'python') {
@@ -185,18 +150,16 @@ export function parseExecutionInput(rawText, defaultLanguage = 'python') {
   const text = typeof rawText === 'string' ? rawText.trim() : '';
   if (!text) return { language: safeDefault, code: '' };
 
-  const prefixMatch = text.match(
-    /^\/(py|python|python3|js|node|javascript|ts|typescript|cpp|c\+\+|c|rs|rust|go|golang|sh|bash|shell|java|php)(?:@[a-zA-Z0-9_]+)?(?:\s+([\s\S]+))?$/i
-  );
-  if (prefixMatch) {
-    return {
-      language: resolveLanguage(prefixMatch[1], safeDefault),
-      code: (prefixMatch[2] || '').trim(),
-    };
+  const cmdMatch = text.match(RE_CMD);
+  if (cmdMatch) {
+    const key = cmdMatch[1].toLowerCase().replace(RE_NON_LANG, '');
+    if (Object.hasOwn(LANG_ALIASES, key)) {
+      return { language: LANG_ALIASES[key], code: (cmdMatch[2] || '').trim() };
+    }
   }
 
   const normalized = text.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-  const blockMatch = normalized.match(/^[ \t]*```([a-zA-Z0-9+#]*)[ \t]*\n([\s\S]*?)^[ \t]*```[ \t]*$/m);
+  const blockMatch = normalized.match(RE_FENCE);
   if (blockMatch) {
     return {
       language: blockMatch[1] ? resolveLanguage(blockMatch[1], safeDefault) : safeDefault,
@@ -221,34 +184,24 @@ export function formatExecutionReply(langKey, res, titlePrefix = '') {
     return `${header}\n_Process finished with exit code ${res.exitCode} (No output)._`;
   }
 
-  const outWrapper = '\n*Stdout:*\n```\n\n```';
-  const errWrapper = '\n*Stderr / Compile Info:*\n```\n\n```';
-  const overhead = (hasOut ? outWrapper.length : 0) + (hasErr ? errWrapper.length : 0);
+  const overhead = (hasOut ? 20 : 0) + (hasErr ? 35 : 0);
   const budget = Math.max(40, MAX_TELEGRAM_MESSAGE - header.length - overhead);
   const eachCap = hasOut && hasErr ? Math.floor(budget / 2) : budget;
 
-  const sections = [];
-  if (hasOut) {
-    sections.push(`\n*Stdout:*\n\`\`\`\n${escapeCodeBlock(res.output, eachCap)}\n\`\`\``);
-  }
-  if (hasErr) {
-    sections.push(`\n*Stderr / Compile Info:*\n\`\`\`\n${escapeCodeBlock(res.error, eachCap)}\n\`\`\``);
-  }
-  return header + sections.join('');
+  const parts = [header];
+  if (hasOut) parts.push(`\n*Stdout:*\n\`\`\`\n${escapeCodeBlock(res.output, eachCap)}\n\`\`\``);
+  if (hasErr) parts.push(`\n*Stderr / Compile Info:*\n\`\`\`\n${escapeCodeBlock(res.error, eachCap)}\n\`\`\``);
+  return parts.join('');
 }
 
-function fetchOptions(extra) {
-  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
-    return { ...extra, signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS) };
-  }
-  return extra;
-}
-
-function isPlainObject(value) {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
+const isPlainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const fetchOptions = (extra) =>
+  typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? { ...extra, signal: AbortSignal.timeout(ENGINE_TIMEOUT_MS) }
+    : extra;
 
 async function runJudge0(langMeta, code, stdin) {
+  if (!langMeta.judge0Id) throw new Error(`Judge0 does not support ${langMeta.name}`);
   const res = await fetch(
     'https://ce.judge0.com/submissions?wait=true',
     fetchOptions({
@@ -261,11 +214,9 @@ async function runJudge0(langMeta, code, stdin) {
       }),
     })
   );
-
   if (!res.ok) throw new Error(`Judge0 HTTP ${res.status}`);
   const data = await res.json();
   if (!isPlainObject(data)) throw new Error('Judge0 returned invalid response');
-  const stdout = typeof data.stdout === 'string' ? data.stdout : '';
   const isSuccess = data.status?.id === 3;
   const stderr =
     (typeof data.stderr === 'string' && data.stderr) ||
@@ -277,7 +228,7 @@ async function runJudge0(langMeta, code, stdin) {
   return {
     success: isSuccess,
     language: langMeta.name,
-    output: stdout,
+    output: typeof data.stdout === 'string' ? data.stdout : '',
     error: stderr,
     exitCode: isSuccess ? 0 : 1,
     time: data.time !== null && data.time !== undefined && data.time !== '' ? `${data.time}s` : null,
@@ -290,36 +241,30 @@ async function runJudge0(langMeta, code, stdin) {
 }
 
 async function runWandbox(langMeta, code, stdin) {
+  if (!langMeta.wandbox) throw new Error(`Wandbox does not support ${langMeta.name}`);
   const res = await fetch(
     'https://wandbox.org/api/compile.json',
     fetchOptions({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        compiler: langMeta.wandbox,
-        code,
-        stdin: stdin || '',
-      }),
+      body: JSON.stringify({ compiler: langMeta.wandbox, code, stdin: stdin || '' }),
     })
   );
-
   if (!res.ok) throw new Error(`Wandbox HTTP ${res.status}`);
   const data = await res.json();
   if (!isPlainObject(data)) throw new Error('Wandbox returned invalid response');
-  const stdout = typeof data.program_output === 'string' ? data.program_output : '';
-  const stderr =
-    (typeof data.program_error === 'string' && data.program_error) ||
-    (typeof data.compiler_error === 'string' && data.compiler_error) ||
-    (typeof data.compiler_message === 'string' && data.compiler_message) ||
-    '';
   const isSuccess = String(data.status) === '0';
   const parsedExit = Number.parseInt(data.status, 10);
 
   return {
     success: isSuccess,
     language: langMeta.name,
-    output: stdout,
-    error: stderr,
+    output: typeof data.program_output === 'string' ? data.program_output : '',
+    error:
+      (typeof data.program_error === 'string' && data.program_error) ||
+      (typeof data.compiler_error === 'string' && data.compiler_error) ||
+      (typeof data.compiler_message === 'string' && data.compiler_message) ||
+      '',
     exitCode: Number.isFinite(parsedExit) ? parsedExit : isSuccess ? 0 : 1,
     time: null,
     memory: null,
@@ -328,10 +273,10 @@ async function runWandbox(langMeta, code, stdin) {
 }
 
 async function runJDoodle(langMeta, code, stdin, clientId, clientSecret) {
+  if (!langMeta.jdoodle) throw new Error(`JDoodle does not support ${langMeta.name}`);
   if (!clientId || !clientSecret) {
-    throw new Error('JDoodle requires JDOODLE_CLIENT_ID and JDOODLE_CLIENT_SECRET credentials');
+    throw new Error('JDoodle requires JDOODLE_CLIENT_ID and JDOODLE_CLIENT_SECRET');
   }
-
   const res = await fetch(
     'https://api.jdoodle.com/v1/execute',
     fetchOptions({
@@ -347,7 +292,6 @@ async function runJDoodle(langMeta, code, stdin, clientId, clientSecret) {
       }),
     })
   );
-
   if (!res.ok) throw new Error(`JDoodle HTTP ${res.status}`);
   const data = await res.json();
   if (!isPlainObject(data)) throw new Error('JDoodle returned invalid response');
@@ -373,44 +317,35 @@ export async function executeCode(languageKey, sourceCode, stdin = '', preferred
 
   const langKey = resolveLanguage(languageKey);
   const langMeta = getLanguageInfo(langKey);
-
-  if (preferredEngine === 'jdoodle' && langKey === 'typescript') {
-    throw new Error('JDoodle does not support TypeScript');
-  }
-
   const env = typeof process !== 'undefined' && process.env ? process.env : {};
   const hasJdoodle = Boolean(env.JDOODLE_CLIENT_ID && env.JDOODLE_CLIENT_SECRET);
 
   const engines =
     preferredEngine === 'judge0' || preferredEngine === 'wandbox' || preferredEngine === 'jdoodle'
       ? [preferredEngine]
-      : hasJdoodle && langKey !== 'typescript'
-        ? ['judge0', 'wandbox', 'jdoodle']
-        : ['judge0', 'wandbox'];
+      : [
+          ...(langMeta.judge0Id ? ['judge0'] : []),
+          ...(langMeta.wandbox ? ['wandbox'] : []),
+          ...(hasJdoodle && langMeta.jdoodle ? ['jdoodle'] : []),
+        ];
+
+  if (engines.length === 0) {
+    throw new Error(`No available engine configured for ${langMeta.name}`);
+  }
+
   const errors = [];
   for (const eng of engines) {
     try {
       if (eng === 'judge0') return await runJudge0(langMeta, sourceCode, stdin);
       if (eng === 'wandbox') return await runWandbox(langMeta, sourceCode, stdin);
       if (eng === 'jdoodle') {
-        return await runJDoodle(
-          langMeta,
-          sourceCode,
-          stdin,
-          env.JDOODLE_CLIENT_ID || '',
-          env.JDOODLE_CLIENT_SECRET || ''
-        );
+        return await runJDoodle(langMeta, sourceCode, stdin, env.JDOODLE_CLIENT_ID, env.JDOODLE_CLIENT_SECRET);
       }
     } catch (err) {
       const msg = err?.message || String(err);
       errors.push(`${eng}: ${msg}`);
-      console.warn(`Engine ${eng} failed, trying next:`, msg);
     }
   }
 
-  throw new Error(
-    errors.length > 0
-      ? `All engines failed (${errors.join('; ')})`
-      : 'All code execution engines are currently unavailable.'
-  );
+  throw new Error(`All engines failed (${errors.join('; ')})`);
 }
